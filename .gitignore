@@ -2,4 +2,3 @@ __pycache__/
 .claude/
 *.db
 *.log
-db_config.json
