@@ -1,0 +1,1496 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SQL Diff Compare</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/diff2html/bundles/css/diff2html.min.css">
+<style>
+/* ============================================================
+   JetBrains IDE 视觉体系
+   ============================================================ */
+:root {
+  --blue:       #2173d8;
+  --blue-hover: #1b5fb5;
+  --blue-light: #e8f0fe;
+  --green:      #098c35;
+  --green-bg:   #e6f4ea;
+  --yellow:     #f5b841;
+  --yellow-bg:  #fef7e0;
+  --yellow-cell:#fff3cd;
+  --red:        #e53935;
+  --red-bg:     #fce8e6;
+  --red-light:  #fef0ef;
+  --bg-page:    #f7f8fa;
+  --bg-card:    #ffffff;
+  --border:     #d0d7e3;
+  --border-light:#e6e9ef;
+  --text:       #1d2129;
+  --text-sec:   #6b7785;
+  --text-aux:   #86909c;
+  --shadow-sm:  0 1px 3px rgba(0,0,0,0.06);
+  --shadow-md:  0 4px 16px rgba(0,0,0,0.10);
+  --radius-sm:  4px;
+  --radius:     6px;
+  --radius-lg:  8px;
+  --font-mono:  'Cascadia Code','Fira Code','JetBrains Mono','Consolas',monospace;
+  --font-ui:    -apple-system,'Segoe UI',system-ui,sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin:0; padding:0; font-family:var(--font-ui); font-size:13px; color:var(--text); background:var(--bg-page); overflow:hidden; height:100vh; }
+::-webkit-scrollbar { width:6px; height:6px; }
+::-webkit-scrollbar-track { background:transparent; }
+::-webkit-scrollbar-thumb { background:#c4c9d2; border-radius:3px; }
+::-webkit-scrollbar-thumb:hover { background:#a8aeb8; }
+
+/* ===== 主布局 ===== */
+#app { display:flex; height:100vh; width:100vw; }
+#sidebar { width:280px; min-width:200px; max-width:500px; background:var(--bg-card); border-right:1px solid var(--border); display:flex; flex-direction:column; flex-shrink:0; position:relative; }
+#sidebar-resize { position:absolute; right:0; top:0; bottom:0; width:4px; cursor:col-resize; z-index:10; }
+#sidebar-resize:hover { background:var(--blue); }
+#main { flex:1; display:flex; flex-direction:column; overflow:hidden; min-width:400px; }
+
+/* 编辑器 */
+#editor-panel { flex-shrink:0; display:flex; flex-direction:column; background:var(--bg-card); border-bottom:1px solid var(--border); }
+#editor-toolbar { display:flex; align-items:center; gap:6px; padding:6px 10px; border-bottom:1px solid var(--border-light); flex-wrap:wrap; min-height:38px; }
+.toolbar-btn { display:inline-flex; align-items:center; gap:4px; padding:4px 10px; border:1px solid var(--border); border-radius:var(--radius-sm); background:#fff; color:var(--text); cursor:pointer; font-size:12px; white-space:nowrap; transition:all 0.15s; }
+.toolbar-btn:hover { background:var(--blue-light); border-color:var(--blue); color:var(--blue); }
+.toolbar-btn.primary { background:var(--blue); color:#fff; border-color:var(--blue); }
+.toolbar-btn.primary:hover { background:var(--blue-hover); }
+.toolbar-btn.danger { color:var(--red); }
+.toolbar-btn.danger:hover { background:var(--red-light); border-color:var(--red); }
+.toolbar-sep { width:1px; height:20px; background:var(--border); margin:0 4px; }
+#db-compare-tags { display:flex; align-items:center; gap:4px; margin-left:8px; }
+.compare-tag { display:inline-flex; align-items:center; gap:4px; padding:2px 8px; border-radius:10px; font-size:11px; font-weight:500; }
+.compare-tag.db1 { background:#e8f0fe; color:var(--blue); }
+.compare-tag.db2 { background:#e6f4ea; color:var(--green); }
+.compare-tag .remove-tag { cursor:pointer; opacity:0.6; font-size:14px; line-height:1; }
+.compare-tag .remove-tag:hover { opacity:1; }
+
+#editor-body { display:flex; flex:1; min-height:120px; overflow:hidden; }
+#line-numbers { width:48px; flex-shrink:0; background:#f5f6f8; border-right:1px solid var(--border-light); padding:8px 0; overflow:hidden; text-align:right; font-family:var(--font-mono); font-size:13px; line-height:1.6; color:var(--text-aux); user-select:none; }
+#line-numbers div { padding-right:8px; height:1.6em; }
+#sqlInput { flex:1; border:none; outline:none; resize:none; padding:8px 12px; font-family:var(--font-mono); font-size:13px; line-height:1.6; color:var(--text); background:#fff; tab-size:2; }
+#sqlInput::placeholder { color:var(--text-aux); }
+
+/* 分割线 */
+#h-splitter { height:4px; background:var(--bg-page); cursor:row-resize; flex-shrink:0; position:relative; z-index:5; }
+#h-splitter:hover { background:var(--blue); }
+#h-splitter::after { content:''; position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); width:32px; height:2px; background:var(--border); border-radius:1px; }
+#h-splitter:hover::after { background:#fff; }
+
+/* 编辑器Tab栏（DataGrip风格） */
+#editor-tabs-wrap { display:flex; align-items:stretch; background:#f0f1f3; border-bottom:1px solid var(--border); flex-shrink:0; min-height:30px; }
+#editor-tabs { display:flex; align-items:stretch; overflow-x:auto; flex:1; }
+#editor-tabs::-webkit-scrollbar { height:3px; }
+.editor-tab { display:inline-flex; align-items:center; gap:6px; padding:4px 12px; cursor:pointer; font-size:12px; white-space:nowrap; color:var(--text-sec); background:transparent; border-right:1px solid var(--border-light); transition:background 0.12s; user-select:none; }
+.editor-tab:hover { background:#e4e6eb; }
+.editor-tab.active { background:#fff; color:var(--text); font-weight:500; border-bottom:2px solid var(--blue); margin-bottom:-1px; }
+.editor-tab .tab-close { font-size:13px; opacity:0; cursor:pointer; line-height:1; border-radius:3px; padding:0 2px; }
+.editor-tab:hover .tab-close { opacity:0.5; }
+.editor-tab .tab-close:hover { opacity:1; background:#ddd; }
+.editor-tab .tab-badge { background:var(--yellow); color:#7c6800; font-size:10px; padding:1px 5px; border-radius:8px; font-weight:600; }
+#tab-close-all { padding:2px 10px; font-size:11px; color:var(--text-aux); cursor:pointer; display:flex; align-items:center; border-left:1px solid var(--border); flex-shrink:0; }
+#tab-close-all:hover { color:var(--red); }
+
+/* 结果面板 */
+#result-panel { flex:1; display:flex; flex-direction:column; background:var(--bg-card); overflow:hidden; min-height:150px; }
+#result-header { display:flex; align-items:center; gap:8px; padding:4px 10px; font-size:11px; color:var(--text-sec); background:#fafbfc; border-bottom:1px solid var(--border-light); flex-shrink:0; }
+
+/* 表格 */
+#tab-content { flex:1; overflow:auto; padding:8px; }
+.result-table-wrap { margin-bottom:10px; }
+.result-table-header { display:flex; align-items:center; justify-content:space-between; padding:4px 8px; font-size:11px; font-weight:600; border-radius:var(--radius-sm) var(--radius-sm) 0 0; }
+.result-table-header.db1 { background:#e8f0fe; color:var(--blue); }
+.result-table-header.db2 { background:#e6f4ea; color:var(--green); }
+.filter-input { border:1px solid var(--border); border-radius:3px; padding:2px 8px; font-size:11px; width:140px; outline:none; }
+.filter-input:focus { border-color:var(--blue); }
+.result-table { border-collapse:collapse; font-size:12px; width:100%; table-layout:auto; }
+.result-table th { background:#f5f6f8; font-weight:600; cursor:pointer; user-select:none; padding:6px 10px; border:1px solid var(--border); text-align:left; white-space:nowrap; position:sticky; top:0; z-index:2; }
+.result-table th:hover { background:#e8ecf1; }
+.result-table td { padding:5px 10px; border:1px solid var(--border-light); max-width:320px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; position:relative; }
+.result-table td:hover { outline:1px solid var(--blue); outline-offset:-1px; z-index:1; }
+.result-table tr:hover td { background:#f5f7fa; }
+.result-table .cell-diff { background:var(--yellow-cell) !important; font-weight:600; }
+.result-table .cell-diff::after { content:''; position:absolute; inset:0; border:1px solid var(--yellow); pointer-events:none; }
+.result-table .row-del { background:var(--red-light) !important; }
+.result-table .row-add { background:var(--green-bg) !important; }
+.result-table .row-del td:first-child::before { content:'−'; color:var(--red); margin-right:4px; }
+.result-table .row-add td:first-child::before { content:'+'; color:var(--green); margin-right:4px; }
+.sort-asc::after { content:' ▲'; font-size:9px; color:var(--blue); }
+.sort-desc::after { content:' ▼'; font-size:9px; color:var(--blue); }
+.null-value { color:var(--text-aux); font-style:italic; border-bottom:1px dashed #c4c9d2; padding-bottom:1px; }
+.cell-copy { display:none; position:absolute; right:2px; top:2px; width:20px; height:18px; cursor:pointer; font-size:10px; border:none; border-radius:3px; background:#e8ecf1; color:var(--text-sec); line-height:1; }
+.result-table td:hover .cell-copy { display:flex; align-items:center; justify-content:center; }
+.cell-copy:hover { background:var(--blue); color:#fff; }
+
+/* 分页 */
+.pagination { display:flex; align-items:center; justify-content:center; gap:8px; padding:8px; font-size:12px; color:var(--text-sec); }
+.pagination button { padding:3px 10px; border:1px solid var(--border); border-radius:var(--radius-sm); background:#fff; cursor:pointer; font-size:12px; }
+.pagination button:hover:not(:disabled) { background:var(--blue-light); border-color:var(--blue); color:var(--blue); }
+.pagination button:disabled { opacity:0.3; cursor:default; }
+.pagination input { width:40px; text-align:center; border:1px solid var(--border); border-radius:var(--radius-sm); padding:3px 4px; font-size:12px; outline:none; }
+.pagination input:focus { border-color:var(--blue); }
+
+/* ===== 侧边栏树形结构 ===== */
+#sidebar-header { display:flex; align-items:center; justify-content:space-between; padding:8px 10px; border-bottom:1px solid var(--border); }
+#sidebar-header h2 { font-size:12px; font-weight:600; color:var(--text-sec); text-transform:uppercase; letter-spacing:0.5px; margin:0; }
+#sidebar-header .actions { display:flex; gap:2px; }
+.icon-btn { width:24px; height:24px; display:flex; align-items:center; justify-content:center; border:none; background:transparent; cursor:pointer; border-radius:var(--radius-sm); color:var(--text-aux); font-size:14px; }
+.icon-btn:hover { background:#e8ecf1; color:var(--text); }
+#sidebar-tree { flex:1; overflow-y:auto; padding:4px; }
+.tree-node { user-select:none; }
+.tree-row { display:flex; align-items:center; gap:4px; padding:3px 4px; border-radius:var(--radius-sm); cursor:pointer; border:1px solid transparent; font-size:12px; min-height:26px; }
+.tree-row:hover { background:#f0f2f5; }
+.tree-row.selected-db1 { background:var(--blue-light); border-color:var(--blue); }
+.tree-row.selected-db2 { background:var(--green-bg); border-color:var(--green); }
+.tree-row.active-db { font-weight:600; }
+.tree-arrow { width:16px; height:16px; flex-shrink:0; display:flex; align-items:center; justify-content:center; font-size:10px; color:var(--text-aux); transition:transform 0.15s; }
+.tree-arrow.expanded { transform:rotate(90deg); }
+.tree-icon { flex-shrink:0; font-size:13px; }
+.tree-label { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.tree-status { width:6px; height:6px; border-radius:50%; flex-shrink:0; }
+.tree-status.ok { background:var(--green); }
+.tree-status.fail { background:var(--red); }
+.tree-status.unknown { background:#c4c9d2; }
+.tree-badge { font-size:9px; padding:0 4px; border-radius:6px; flex-shrink:0; }
+.tree-badge.pk { background:#e8f0fe; color:var(--blue); }
+.tree-badge.ai { background:#e6f4ea; color:var(--green); }
+.tree-actions { display:none; gap:1px; margin-left:auto; }
+.tree-row:hover .tree-actions { display:flex; }
+.tree-actions button { width:18px; height:18px; font-size:9px; border:none; background:transparent; cursor:pointer; border-radius:3px; color:var(--text-aux); display:flex; align-items:center; justify-content:center; }
+.tree-actions button:hover { background:#ddd; color:var(--text); }
+.tree-actions button.del:hover { background:var(--red-light); color:var(--red); }
+.tree-loading { padding:2px 24px; font-size:10px; color:var(--text-aux); font-style:italic; }
+.tree-empty { padding:2px 24px; font-size:10px; color:var(--text-aux); }
+
+/* 侧边栏分割线与历史区域 */
+#sidebar-tree-wrap { flex:1; overflow-y:auto; min-height:80px; }
+#sidebar-splitter { height:3px; background:var(--border-light); cursor:row-resize; flex-shrink:0; }
+#sidebar-splitter:hover { background:var(--blue); }
+#sidebar-history { display:flex; flex-direction:column; overflow:hidden; flex-shrink:0; }
+#sidebar-history-header { display:flex; align-items:center; justify-content:space-between; padding:4px 8px; font-size:10px; font-weight:600; color:var(--text-sec); text-transform:uppercase; letter-spacing:0.5px; background:#f5f6f8; border-top:1px solid var(--border); border-bottom:1px solid var(--border-light); flex-shrink:0; }
+#sidebar-history-list { flex:1; overflow-y:auto; }
+.sidebar-history-item { display:flex; align-items:center; gap:4px; padding:3px 8px; cursor:pointer; font-size:11px; border-bottom:1px solid var(--border-light); color:var(--text); transition:background 0.12s; }
+.sidebar-history-item:hover { background:var(--blue-light); }
+.sidebar-history-item .h-sql { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-family:var(--font-mono); font-size:10px; }
+.sidebar-history-item .h-del { display:none; font-size:12px; cursor:pointer; color:var(--text-aux); flex-shrink:0; padding:0 2px; border-radius:2px; }
+.sidebar-history-item:hover .h-del { display:block; }
+.sidebar-history-item .h-del:hover { color:var(--red); background:#fce8e6; }
+
+/* 右键菜单 */
+#ctx-menu { position:fixed; z-index:9999; background:#fff; border:1px solid var(--border); border-radius:var(--radius); box-shadow:var(--shadow-md); padding:4px 0; min-width:160px; display:none; }
+.ctx-item { padding:6px 14px; font-size:12px; cursor:pointer; display:flex; align-items:center; gap:8px; }
+.ctx-item:hover { background:var(--blue-light); color:var(--blue); }
+.ctx-sep { height:1px; background:var(--border-light); margin:4px 8px; }
+
+/* Diff弹窗 */
+#diff-overlay { position:fixed; inset:0; background:rgba(0,0,0,0.35); z-index:100; display:none; }
+#diff-window { position:fixed; z-index:101; width:85vw; height:82vh; min-width:640px; background:#fff; border-radius:var(--radius-lg); box-shadow:0 8px 40px rgba(0,0,0,0.18); display:flex; flex-direction:column; overflow:hidden; }
+#diff-titlebar { display:flex; align-items:center; justify-content:space-between; padding:8px 14px; background:#f5f6f8; border-bottom:1px solid var(--border); cursor:move; user-select:none; flex-shrink:0; }
+#diff-titlebar h3 { margin:0; font-size:13px; font-weight:600; }
+#diff-body { flex:1; display:flex; overflow:hidden; }
+#diff-body .diff-panel { overflow:auto; }
+#diff-body .diff-panel.left { background:#fafafa; }
+#diff-body .diff-panel.right { background:#fafafa; }
+#diff-body .diff-gutter { width:6px; flex-shrink:0; cursor:col-resize; background:var(--border-light); z-index:2; }
+#diff-body .diff-gutter:hover { background:var(--blue); }
+#diff-footer { display:flex; align-items:center; gap:8px; padding:6px 12px; border-top:1px solid var(--border); background:#fafafa; flex-shrink:0; font-size:11px; }
+.diff-line { font-family:var(--font-mono); font-size:12px; line-height:1.55; padding:0 8px; white-space:pre; min-height:1.55em; display:flex; }
+.diff-line .ln { width:42px; flex-shrink:0; text-align:right; padding-right:10px; color:var(--text-aux); user-select:none; font-size:11px; }
+.diff-line .content { flex:1; }
+.diff-line.del { background:#ffdce0; }
+.diff-line.add { background:#cdffd8; }
+.diff-line.del .content { color:#8b0000; }
+.diff-line.add .content { color:#006000; }
+.diff-line .char-del { background:#ff8182; border-radius:2px; }
+.diff-line .char-add { background:#8cf5a0; border-radius:2px; }
+
+/* 配置弹窗 */
+#config-overlay { position:fixed; inset:0; background:rgba(0,0,0,0.35); z-index:90; display:none; align-items:center; justify-content:center; }
+#config-modal { background:#fff; border-radius:var(--radius-lg); box-shadow:var(--shadow-md); width:420px; max-width:95vw; overflow:hidden; }
+#config-modal .modal-header { display:flex; align-items:center; justify-content:space-between; padding:10px 16px; border-bottom:1px solid var(--border); }
+#config-modal .modal-header h3 { margin:0; font-size:14px; font-weight:600; }
+#config-modal .modal-body { padding:14px 16px; display:flex; flex-direction:column; gap:10px; }
+#config-modal .modal-body label { font-size:11px; font-weight:500; color:var(--text-sec); }
+#config-modal .modal-body label .req { color:var(--red); }
+#config-modal .modal-body input, #config-modal .modal-body select { width:100%; border:1px solid var(--border); border-radius:var(--radius-sm); padding:6px 10px; font-size:12px; outline:none; }
+#config-modal .modal-body input:focus, #config-modal .modal-body select:focus { border-color:var(--blue); box-shadow:0 0 0 2px rgba(33,115,216,0.12); }
+#config-modal .modal-footer { display:flex; justify-content:flex-end; gap:6px; padding:10px 16px; border-top:1px solid var(--border); background:#fafafa; }
+.form-row { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+
+/* 行内编辑 */
+.cell-edit-overlay { position:absolute; inset:0; z-index:3; display:flex; align-items:stretch; }
+.cell-edit-overlay input { flex:1; border:2px solid var(--blue); outline:none; padding:2px 6px; font-size:12px; font-family:inherit; min-width:80px; }
+.cell-edit-actions { display:flex; flex-shrink:0; }
+.cell-edit-actions button { width:22px; border:none; cursor:pointer; font-size:11px; display:flex; align-items:center; justify-content:center; }
+.cell-edit-actions .btn-ok { background:#10b981; color:#fff; }
+.cell-edit-actions .btn-cancel { background:#e5e7eb; color:#333; }
+.cell-edit-icon { display:none; position:absolute; right:22px; top:2px; width:20px; height:18px; cursor:pointer; font-size:10px; border:none; border-radius:3px; background:#e8ecf1; color:var(--text-sec); line-height:1; }
+.result-table td:hover .cell-edit-icon { display:flex; align-items:center; justify-content:center; }
+.cell-edit-icon:hover { background:var(--green); color:#fff; }
+
+/* Toast */
+#toast-container { position:fixed; bottom:20px; right:20px; z-index:9999; display:flex; flex-direction:column-reverse; gap:6px; }
+.toast { padding:10px 18px; border-radius:var(--radius); color:#fff; font-size:12px; box-shadow:var(--shadow-md); animation:toastIn 0.25s ease; max-width:400px; pointer-events:auto; }
+.toast.success { background:#2e7d32; }
+.toast.error { background:#c62828; }
+.toast.warning { background:#e65100; }
+@keyframes toastIn { from{transform:translateY(20px);opacity:0} to{transform:translateY(0);opacity:1} }
+
+/* 加载 */
+#loading-overlay { position:fixed; inset:0; background:rgba(255,255,255,0.6); z-index:200; display:none; align-items:center; justify-content:center; }
+#loading-overlay .spinner { width:36px; height:36px; border:3px solid var(--border); border-top-color:var(--blue); border-radius:50%; animation:spin 0.7s linear infinite; }
+@keyframes spin { to{transform:rotate(360deg)} }
+</style>
+</head>
+<body>
+
+<div id="loading-overlay"><div class="spinner"></div></div>
+<div id="ctx-menu"></div>
+
+<!-- ========== 主布局 ========== -->
+<div id="app">
+  <div id="sidebar">
+    <div id="sidebar-resize" onmousedown="startSidebarResize(event)"></div>
+    <div id="sidebar-header">
+      <h2>数据库</h2>
+      <div class="actions">
+        <button class="icon-btn" onclick="refreshTree()" title="刷新">↻</button>
+        <button class="icon-btn" onclick="clearCompareSelection()" title="清除对比">⊟</button>
+        <button class="icon-btn" onclick="showConfigModal(null)" title="新增数据源">+</button>
+      </div>
+    </div>
+    <div id="sidebar-tree-wrap"><div id="sidebar-tree"></div></div>
+    <div id="sidebar-splitter" onmousedown="startHistorySplitterDrag(event)"></div>
+    <div id="sidebar-history" style="height:180px;">
+      <div id="sidebar-history-header"><span>SQL历史</span><button class="icon-btn" onclick="clearHistory()" title="清空历史" style="font-size:10px;">🗑</button></div>
+      <div id="sidebar-history-list"></div>
+    </div>
+  </div>
+
+  <div id="main">
+    <!-- 编辑器 -->
+    <div id="editor-panel" style="height:42%;">
+      <div id="editor-toolbar">
+        <button class="toolbar-btn primary" onclick="executeQuery(false)" title="Ctrl+Enter">▶ 执行</button>
+        <button class="toolbar-btn" onclick="executeQuery(true)" title="执行选中的SQL">▷ 执行选中</button>
+        <button class="toolbar-btn danger" onclick="killQuery()">⏹ 终止</button>
+        <span class="toolbar-sep"></span>
+        <button class="toolbar-btn" onclick="formatSQL()">📝 格式化</button>
+        <button class="toolbar-btn" onclick="clearEditor()">🗑 清空</button>
+        <span class="toolbar-sep"></span>
+        <button class="toolbar-btn" onclick="document.getElementById('fileInput').click()">📂 打开</button>
+        <button class="toolbar-btn" onclick="saveSqlFile()">💾 保存</button>
+        <input type="file" id="fileInput" accept=".sql,.txt" style="display:none;" onchange="openSqlFile(this)" />
+        <span class="toolbar-sep"></span>
+        <input id="pkInput" placeholder="主键字段(可选)" style="border:1px solid var(--border);border-radius:4px;padding:4px 8px;font-size:12px;width:120px;outline:none;" />
+        <span class="toolbar-sep"></span>
+        <span id="db-compare-tags">
+          <span style="font-size:11px;color:var(--text-aux);">对比库：</span>
+          <span id="tag-db1" class="compare-tag db1" style="display:none;"><span class="tag-label"></span><span class="remove-tag" onclick="removeCompareDb(1)">×</span></span>
+          <span id="tag-db2" class="compare-tag db2" style="display:none;"><span class="tag-label"></span><span class="remove-tag" onclick="removeCompareDb(2)">×</span></span>
+          <span id="tag-none" style="font-size:11px;color:var(--text-aux);">点击左侧数据源名称</span>
+        </span>
+      </div>
+      <div id="editor-tabs-wrap">
+        <div id="editor-tabs"></div>
+        <div id="tab-close-all" onclick="closeAllTabs()" title="关闭全部Tab">✕</div>
+      </div>
+      <div id="editor-body">
+        <div id="line-numbers"><div>1</div></div>
+        <textarea id="sqlInput" placeholder="输入SQL语句（多条SQL用分号 ; 分隔）&#10;SELECT * FROM users WHERE id = 1;&#10;SELECT COUNT(*) FROM orders;" spellcheck="false"></textarea>
+      </div>
+    </div>
+
+    <div id="h-splitter" onmousedown="startHSplitterDrag(event)"></div>
+
+    <div id="result-panel" style="flex:1;">
+      <div id="result-header" style="display:none;"></div>
+      <div id="tab-content">
+        <div style="display:flex;align-items:center;justify-content:center;height:100%;color:var(--text-aux);font-size:13px;">执行SQL后结果将显示在此处</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ========== 配置弹窗 ========== -->
+<div id="config-overlay">
+  <div id="config-modal">
+    <div class="modal-header"><h3 id="config-modal-title">新增数据源</h3><button onclick="closeConfigModal()" style="background:none;border:none;font-size:18px;cursor:pointer;color:var(--text-aux);">&times;</button></div>
+    <div class="modal-body">
+      <input type="hidden" id="cfgId" />
+      <div><label>连接别名 <span class="req">*</span></label><input id="cfgAlias" placeholder="例：生产数据库" /></div>
+      <div><label>数据库类型 <span class="req">*</span></label><select id="cfgType" onchange="onCfgTypeChange()"><option value="mysql">MySQL</option><option value="sqlite">SQLite</option></select></div>
+      <div id="mysqlFields">
+        <div class="form-row"><div><label>主机地址</label><input id="cfgHost" placeholder="127.0.0.1" /></div><div><label>端口</label><input id="cfgPort" value="3306" type="number" /></div></div>
+        <div><label>数据库名</label><input id="cfgDatabase" placeholder="my_database" /></div>
+        <div class="form-row"><div><label>用户名</label><input id="cfgUser" placeholder="root" /></div><div><label>密码</label><input id="cfgPassword" type="password" placeholder="输入密码" /></div></div>
+      </div>
+      <div id="sqliteFields" style="display:none;"><label>数据库文件路径 <span class="req">*</span></label><input id="cfgFilepath" placeholder="例：C:\data\mydb.sqlite3" /></div>
+    </div>
+    <div class="modal-footer">
+      <button class="toolbar-btn" onclick="closeConfigModal()">取消</button>
+      <button class="toolbar-btn" onclick="testConnFromModal()">🔌 测试连接</button>
+      <button class="toolbar-btn primary" onclick="saveConfig()">保存</button>
+    </div>
+  </div>
+</div>
+
+<!-- ========== 数据修改确认弹窗 ========== -->
+<div id="update-overlay" style="position:fixed;inset:0;background:rgba(0,0,0,0.35);z-index:95;display:none;align-items:center;justify-content:center;" onclick="closeUpdateModal(event)">
+  <div style="background:#fff;border-radius:8px;box-shadow:0 8px 40px rgba(0,0,0,0.18);width:500px;max-width:95vw;overflow:hidden;" onclick="event.stopPropagation()">
+    <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 16px;border-bottom:1px solid var(--border);">
+      <h3 style="margin:0;font-size:14px;font-weight:600;">⚠ 确认数据修改</h3>
+      <button onclick="document.getElementById('update-overlay').style.display='none'" style="background:none;border:none;font-size:18px;cursor:pointer;color:var(--text-aux);">&times;</button>
+    </div>
+    <div style="padding:14px 16px;">
+      <div style="margin-bottom:10px;"><span style="font-size:11px;color:var(--text-sec);">目标数据库</span><div id="update-db-label" style="font-weight:500;"></div></div>
+      <div style="margin-bottom:10px;"><span style="font-size:11px;color:var(--text-sec);">将执行的SQL</span><pre id="update-sql-preview" style="background:#f5f6f8;border:1px solid var(--border);border-radius:4px;padding:10px;font-family:var(--font-mono);font-size:12px;overflow-x:auto;white-space:pre-wrap;word-break:break-all;"></pre></div>
+      <div style="margin-bottom:10px;"><span style="font-size:11px;color:var(--text-sec);">变更内容</span><div id="update-change-desc" style="font-size:12px;"></div></div>
+      <div style="font-size:11px;color:var(--red);margin-bottom:6px;">此操作直接修改数据库，请确认无误后再执行。</div>
+    </div>
+    <div style="display:flex;justify-content:flex-end;gap:6px;padding:10px 16px;border-top:1px solid var(--border);background:#fafafa;">
+      <button class="toolbar-btn" onclick="document.getElementById('update-overlay').style.display='none'">取消</button>
+      <button class="toolbar-btn primary" id="update-confirm-btn" onclick="confirmUpdate()" style="background:var(--red);border-color:var(--red);">确认修改</button>
+    </div>
+  </div>
+</div>
+
+<!-- ========== Diff弹窗 ========== -->
+<div id="diff-overlay" onclick="closeDiffModal()"></div>
+<div id="diff-window" style="display:none;top:8%;left:7.5%;">
+  <div id="diff-titlebar" onmousedown="startDiffDrag(event)">
+    <h3>字段差异对比 — <span id="diffColName" style="color:var(--blue);"></span></h3>
+    <div style="display:flex;align-items:center;gap:8px;">
+      <span id="diffDbLabels" style="font-size:11px;color:var(--text-aux);"></span>
+      <button onclick="closeDiffModal()" style="background:none;border:none;font-size:20px;cursor:pointer;color:var(--text-aux);line-height:1;">&times;</button>
+    </div>
+  </div>
+  <div id="diff-body">
+    <div class="diff-panel left" style="width:calc(50% - 3px);" id="diffLeftPanel"></div>
+    <div class="diff-gutter" id="diffGutter" onmousedown="startDiffGutterDrag(event)"></div>
+    <div class="diff-panel right" style="flex:1;" id="diffRightPanel"></div>
+  </div>
+  <div id="diff-footer">
+    <button class="toolbar-btn" onclick="copyDiffSide('left')">📋 复制左侧</button>
+    <button class="toolbar-btn" onclick="copyDiffSide('right')">📋 复制右侧</button>
+    <button class="toolbar-btn" onclick="copyDiffUnified()">📄 复制Diff</button>
+    <span style="flex:1;"></span>
+    <span id="diffStats" style="font-size:11px;color:var(--text-aux);"></span>
+  </div>
+</div>
+
+<div id="toast-container"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/diff@5/dist/diff.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/diff2html/bundles/js/diff2html.min.js"></script>
+
+<script>
+// ============================================================
+// 全局状态
+// ============================================================
+const API = 'http://127.0.0.1:8765';
+let configs = [];
+let compareDb = { db1: null, db2: null };
+let dsStatus = {};
+let treeState = {};       // { 'ds_xxx': {expanded, databases:{}, loaded} }
+let resultTabs = [];
+let activeTabIdx = -1;
+let tabCounter = 0;
+let sqlHistory = [];
+let tabSaveTimer = null;  // debounce auto-save
+let diffDataCache = null;
+let diffWinState = { dragging: false, offsetX:0, offsetY:0 };
+let diffGutterState = { dragging: false };
+let sidebarResizeState = { dragging: false };
+let hSplitterState = { dragging: false };
+let historySplitterState = { dragging: false, startY:0, startH:0 };
+
+// ============================================================
+// Toast
+// ============================================================
+function toast(msg, type) {
+  type = type || 'success';
+  const el = document.createElement('div');
+  el.className = 'toast ' + type;
+  el.textContent = msg;
+  document.getElementById('toast-container').appendChild(el);
+  setTimeout(() => el.remove(), 3000);
+}
+
+// ============================================================
+// API
+// ============================================================
+async function api(path, body) {
+  try {
+    const r = await fetch(API + path, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body||{}) });
+    return await r.json();
+  } catch(e) { return { code:1, message:'网络请求失败: '+e.message }; }
+}
+
+function showLoading() { document.getElementById('loading-overlay').style.display = 'flex'; }
+function hideLoading() { document.getElementById('loading-overlay').style.display = 'none'; }
+
+// ============================================================
+// 数据源管理
+// ============================================================
+async function loadConfigs() {
+  const res = await api('/api/config/list');
+  if (res.code === 0) { configs = res.data; renderTree(); }
+  else { toast('加载数据源失败: '+res.message, 'error'); }
+}
+
+function refreshTree() {
+  // 清除树缓存以便重新加载
+  treeState = {};
+  loadConfigs();
+  // 重新测试所有连接状态
+  for (const c of configs) {
+    testConnectionByIdSilent(c.id);
+  }
+}
+
+async function testConnectionByIdSilent(id) {
+  const res = await api('/api/config/test_conn', {id});
+  dsStatus[id] = (res.code === 0) ? 'ok' : 'fail';
+  renderTree();
+}
+
+// ============================================================
+// 树形结构渲染
+// ============================================================
+function renderTree() {
+  const container = document.getElementById('sidebar-tree');
+  if (!configs.length) {
+    container.innerHTML = '<div style="text-align:center;color:var(--text-aux);padding:20px;font-size:12px;">暂无数据源<br/>点击 + 新增</div>';
+    return;
+  }
+  let html = '';
+  for (const c of configs) {
+    const nodeKey = 'ds_' + c.id;
+    const ts = treeState[nodeKey] || { expanded: false, databases: null };
+    treeState[nodeKey] = ts;
+
+    const isMysql = c.type === 'mysql';
+    const status = dsStatus[c.id] || 'unknown';
+    let selClass = '';
+    if (compareDb.db1 && compareDb.db1.id === c.id) selClass = ' selected-db1';
+    else if (compareDb.db2 && compareDb.db2.id === c.id) selClass = ' selected-db2';
+
+    html += '<div class="tree-node">';
+    // 数据源行
+    html += '<div class="tree-row'+selClass+'" id="dsrow-'+c.id+'" data-node-type="ds" data-node-id="'+c.id+'" onclick="onTreeClick(event,\'ds\',\''+c.id+'\')" oncontextmenu="onTreeContext(event,\'ds\',\''+c.id+'\')">';
+    html += '<span class="tree-arrow'+(ts.expanded?' expanded':'')+'" onclick="event.stopPropagation();toggleTreeNode(\''+c.id+'\')">▶</span>';
+    html += '<span class="tree-icon">'+(isMysql?'🐬':'🗄️')+'</span>';
+    html += '<span class="tree-status '+status+'"></span>';
+    html += '<span class="tree-label">'+esc(c.alias)+'</span>';
+    html += '<span class="tree-actions">';
+    html += '<button onclick="event.stopPropagation();showConfigModal(\''+c.id+'\')" title="编辑">✎</button>';
+    html += '<button class="del" onclick="event.stopPropagation();deleteConfig(\''+c.id+'\')" title="删除">✕</button>';
+    html += '</span>';
+    html += '</div>';
+
+    // 子节点（数据库 → 表）
+    if (ts.expanded) {
+      if (ts.databases === null) {
+        html += '<div class="tree-loading" id="load-'+c.id+'">加载中...</div>';
+        // 异步加载
+        setTimeout(() => loadDatabases(c.id), 10);
+      } else if (ts.databases.length === 0) {
+        html += '<div class="tree-empty">(无数据库)</div>';
+      } else {
+        for (const db of ts.databases) {
+          const dbKey = 'db_' + c.id + '_' + db;
+          const dbs = treeState[dbKey] || { expanded: false, tables: null };
+          treeState[dbKey] = dbs;
+
+          const colPrefix = '│  ';
+          html += '<div class="tree-node">';
+          html += '<div class="tree-row" data-node-type="db" data-node-id="'+c.id+'" data-db="'+esc(db)+'" onclick="onTreeClick(event,\'db\',\''+c.id+'\',\''+esc(db)+'\')" ondblclick="onDbDblClick(\''+c.id+'\',\''+esc(db)+'\')">';
+          html += '<span class="tree-arrow'+(dbs.expanded?' expanded':'')+'" onclick="event.stopPropagation();toggleDbNode(\''+c.id+'\',\''+esc(db)+'\')">▶</span>';
+          html += '<span class="tree-icon">📁</span>';
+          html += '<span class="tree-label">'+esc(db)+'</span>';
+          html += '</div>';
+
+          if (dbs.expanded) {
+            if (dbs.tables === null) {
+              html += '<div class="tree-loading" style="padding-left:38px;" id="load-'+c.id+'-'+esc(db)+'">加载中...</div>';
+              setTimeout(() => loadTables(c.id, db), 10);
+            } else if (dbs.tables.length === 0) {
+              html += '<div class="tree-empty" style="padding-left:38px;">(无表)</div>';
+            } else {
+              for (const tb of dbs.tables) {
+                html += '<div class="tree-node">';
+                html += '<div class="tree-row" data-node-type="table" data-node-id="'+c.id+'" data-db="'+esc(db)+'" data-table="'+esc(tb)+'" onclick="onTreeClick(event,\'table\',\''+c.id+'\',\''+esc(db)+'\',\''+esc(tb)+'\')" ondblclick="onTableDblClick(\''+c.id+'\',\''+esc(db)+'\',\''+esc(tb)+'\')">';
+                html += '<span style="width:16px;flex-shrink:0;"></span>';
+                html += '<span class="tree-icon">📄</span>';
+                html += '<span class="tree-label">'+esc(tb)+'</span>';
+                html += '</div>';
+                html += '</div>';
+              }
+            }
+          }
+          html += '</div>';
+        }
+      }
+    }
+    html += '</div>';
+  }
+  container.innerHTML = html;
+}
+
+async function loadDatabases(dsId) {
+  const res = await api('/api/tree/databases', { id: dsId });
+  const nodeKey = 'ds_' + dsId;
+  if (!treeState[nodeKey]) treeState[nodeKey] = { expanded: true };
+  treeState[nodeKey].databases = (res.code === 0) ? (res.data || []) : [];
+  treeState[nodeKey].loaded = true;
+  renderTree();
+}
+
+async function loadTables(dsId, dbName) {
+  const res = await api('/api/tree/tables', { id: dsId, database: dbName });
+  const dbKey = 'db_' + dsId + '_' + dbName;
+  if (!treeState[dbKey]) treeState[dbKey] = { expanded: true };
+  treeState[dbKey].tables = (res.code === 0) ? (res.data || []) : [];
+  treeState[dbKey].loaded = true;
+  renderTree();
+}
+
+function toggleTreeNode(dsId) {
+  const nodeKey = 'ds_' + dsId;
+  if (!treeState[nodeKey]) treeState[nodeKey] = { expanded: false, databases: null };
+  treeState[nodeKey].expanded = !treeState[nodeKey].expanded;
+  if (treeState[nodeKey].expanded && treeState[nodeKey].databases === null) {
+    treeState[nodeKey].databases = null; // trigger loading
+  }
+  renderTree();
+}
+
+function toggleDbNode(dsId, dbName) {
+  const dbKey = 'db_' + dsId + '_' + dbName;
+  if (!treeState[dbKey]) treeState[dbKey] = { expanded: false, tables: null };
+  treeState[dbKey].expanded = !treeState[dbKey].expanded;
+  if (treeState[dbKey].expanded && treeState[dbKey].tables === null) {
+    treeState[dbKey].tables = null;
+  }
+  renderTree();
+}
+
+// ============================================================
+// 树节点交互
+// ============================================================
+function onTreeClick(e, nodeType, dsId, dbName, tableName) {
+  if (nodeType === 'ds') {
+    // 单击数据源 = 加为对比库
+    const cfg = configs.find(c => c.id === dsId);
+    if (!cfg) return;
+    if (!compareDb.db1) {
+      compareDb.db1 = { id: cfg.id, alias: cfg.alias, type: cfg.type };
+    } else if (!compareDb.db2 && compareDb.db1.id !== cfg.id) {
+      compareDb.db2 = { id: cfg.id, alias: cfg.alias, type: cfg.type };
+    } else if (compareDb.db1.id === cfg.id) {
+      compareDb.db1 = compareDb.db2; compareDb.db2 = null;
+    } else if (compareDb.db2 && compareDb.db2.id === cfg.id) {
+      compareDb.db2 = null;
+    } else {
+      // 两个都满了，替换db1
+      compareDb.db1 = { id: cfg.id, alias: cfg.alias, type: cfg.type };
+      compareDb.db2 = null;
+    }
+    updateCompareTags();
+    renderTree();
+  }
+}
+
+function onDbDblClick(dsId, dbName) {
+  // 双击数据库 = 设为该连接的当前数据库
+  const cfg = configs.find(c => c.id === dsId);
+  if (!cfg || cfg.type !== 'mysql') return;
+  cfg.database = dbName;
+  api('/api/config/save', cfg).then(res => {
+    if (res.code === 0) {
+      toast('已切换数据库为: '+dbName, 'success');
+      loadConfigs();
+    } else { toast('切换失败: '+res.message, 'error'); }
+  });
+}
+
+function onTableDblClick(dsId, dbName, tableName) {
+  // 双击表 = 生成 SELECT * 并填入编辑器
+  const sql = 'SELECT * FROM ' + tableName + ' LIMIT 20;';
+  document.getElementById('sqlInput').value = sql;
+  updateLineNumbers();
+  toast('已生成查询: '+sql, 'success');
+  // 同时自动设为对比库（如果还没选）
+  const cfg = configs.find(c => c.id === dsId);
+  if (cfg && !compareDb.db1) {
+    compareDb.db1 = { id: cfg.id, alias: cfg.alias, type: cfg.type };
+    updateCompareTags(); renderTree();
+  } else if (cfg && !compareDb.db2 && compareDb.db1.id !== cfg.id) {
+    compareDb.db2 = { id: cfg.id, alias: cfg.alias, type: cfg.type };
+    updateCompareTags(); renderTree();
+  }
+}
+
+function removeCompareDb(n) {
+  if (n === 1) { compareDb.db1 = compareDb.db2; compareDb.db2 = null; }
+  else { compareDb.db2 = null; }
+  updateCompareTags();
+  renderTree();
+}
+
+function clearCompareSelection() {
+  compareDb.db1 = null; compareDb.db2 = null;
+  updateCompareTags(); renderTree();
+}
+
+function updateCompareTags() {
+  const tag1 = document.getElementById('tag-db1'), tag2 = document.getElementById('tag-db2'), tagNone = document.getElementById('tag-none');
+  if (compareDb.db1) { tag1.style.display='inline-flex'; tag1.querySelector('.tag-label').textContent='① '+compareDb.db1.alias; }
+  else { tag1.style.display='none'; }
+  if (compareDb.db2) { tag2.style.display='inline-flex'; tag2.querySelector('.tag-label').textContent='② '+compareDb.db2.alias; }
+  else { tag2.style.display='none'; }
+  tagNone.style.display = (compareDb.db1 || compareDb.db2) ? 'none' : 'inline';
+}
+
+// ============================================================
+// 右键菜单
+// ============================================================
+function onTreeContext(e, nodeType, dsId, dbName, tableName) {
+  e.preventDefault();
+  const menu = document.getElementById('ctx-menu');
+  const cfg = configs.find(c => c.id === dsId);
+  if (!cfg) return;
+
+  let items = '';
+  if (nodeType === 'ds') {
+    items += '<div class="ctx-item" onclick="showConfigModal(\''+dsId+'\');hideCtxMenu()">✎ 编辑连接</div>';
+    items += '<div class="ctx-item" onclick="testConnectionById(\''+dsId+'\');hideCtxMenu()">🔌 测试连接</div>';
+    items += '<div class="ctx-item" onclick="copyConnStr(\''+dsId+'\');hideCtxMenu()">📋 复制连接串</div>';
+    items += '<div class="ctx-sep"></div>';
+    items += '<div class="ctx-item" onclick="deleteConfig(\''+dsId+'\');hideCtxMenu()" style="color:var(--red);">✕ 删除连接</div>';
+  } else if (nodeType === 'db') {
+    items += '<div class="ctx-item" onclick="onDbDblClick(\''+dsId+'\',\''+esc(dbName)+'\');hideCtxMenu()">🔗 设为当前数据库</div>';
+    items += '<div class="ctx-item" onclick="copyText(\''+esc(dbName)+'\');hideCtxMenu()">📋 复制数据库名</div>';
+  } else if (nodeType === 'table') {
+    items += '<div class="ctx-item" onclick="onTableDblClick(\''+dsId+'\',\''+esc(dbName)+'\',\''+esc(tableName)+'\');hideCtxMenu()">📝 生成 SELECT *</div>';
+    items += '<div class="ctx-item" onclick="generateSelectSQL(\''+dsId+'\',\''+esc(dbName)+'\',\''+esc(tableName)+'\');hideCtxMenu()">🔍 SELECT * LIMIT 100</div>';
+    items += '<div class="ctx-item" onclick="generateCountSQL(\''+dsId+'\',\''+esc(dbName)+'\',\''+esc(tableName)+'\');hideCtxMenu()">🔢 SELECT COUNT(*)</div>';
+    items += '<div class="ctx-sep"></div>';
+    items += '<div class="ctx-item" onclick="copyText(\''+esc(tableName)+'\');hideCtxMenu()">📋 复制表名</div>';
+  }
+  menu.innerHTML = items;
+  menu.style.display = 'block';
+  menu.style.left = Math.min(e.clientX, window.innerWidth-170)+'px';
+  menu.style.top = Math.min(e.clientY, window.innerHeight-250)+'px';
+}
+function hideCtxMenu() { document.getElementById('ctx-menu').style.display = 'none'; }
+document.addEventListener('click', (e) => { if (!e.target.closest('#ctx-menu')) hideCtxMenu(); });
+
+function generateSelectSQL(dsId, dbName, tableName) {
+  document.getElementById('sqlInput').value = 'SELECT * FROM ' + tableName + ' LIMIT 100;';
+  updateLineNumbers(); toast('已生成查询', 'success');
+}
+function generateCountSQL(dsId, dbName, tableName) {
+  document.getElementById('sqlInput').value = 'SELECT COUNT(*) AS cnt FROM ' + tableName + ';';
+  updateLineNumbers(); toast('已生成计数查询', 'success');
+}
+
+function copyConnStr(id) {
+  const c = configs.find(x => x.id === id);
+  if (!c) return;
+  const s = c.type==='mysql' ? ('mysql://'+c.user+':***@'+c.host+':'+(c.port||3306)+'/'+c.database) : c.filepath;
+  copyText(s); toast('连接串已复制', 'success');
+}
+
+// ============================================================
+// 配置弹窗（同上版，略）
+// ============================================================
+function showConfigModal(cfgId) {
+  document.getElementById('config-overlay').style.display = 'flex';
+  clearConfigForm();
+  if (cfgId) {
+    document.getElementById('config-modal-title').textContent = '编辑数据源';
+    const c = configs.find(x => x.id === cfgId);
+    if (c) {
+      document.getElementById('cfgId').value=c.id; document.getElementById('cfgAlias').value=c.alias||'';
+      document.getElementById('cfgType').value=c.type||'mysql'; onCfgTypeChange();
+      if (c.type==='mysql') {
+        document.getElementById('cfgHost').value=c.host||''; document.getElementById('cfgPort').value=c.port||3306;
+        document.getElementById('cfgDatabase').value=c.database||''; document.getElementById('cfgUser').value=c.user||'';
+        document.getElementById('cfgPassword').value=c.password||'';
+      } else { document.getElementById('cfgFilepath').value=c.filepath||''; }
+    }
+  } else { document.getElementById('config-modal-title').textContent='新增数据源'; }
+}
+function closeConfigModal() { document.getElementById('config-overlay').style.display='none'; }
+function clearConfigForm() {
+  ['cfgId','cfgAlias','cfgHost','cfgDatabase','cfgUser','cfgPassword','cfgFilepath'].forEach(id=>document.getElementById(id).value='');
+  document.getElementById('cfgPort').value='3306'; document.getElementById('cfgType').value='mysql'; onCfgTypeChange();
+}
+function onCfgTypeChange() {
+  const t=document.getElementById('cfgType').value;
+  document.getElementById('mysqlFields').style.display=t==='mysql'?'':'none';
+  document.getElementById('sqliteFields').style.display=t==='sqlite'?'':'none';
+}
+function readConfigForm() {
+  const t=document.getElementById('cfgType').value;
+  const cfg={id:document.getElementById('cfgId').value,alias:document.getElementById('cfgAlias').value.trim(),type:t};
+  if (t==='mysql') {
+    cfg.host=document.getElementById('cfgHost').value.trim(); cfg.port=parseInt(document.getElementById('cfgPort').value)||3306;
+    cfg.database=document.getElementById('cfgDatabase').value.trim(); cfg.user=document.getElementById('cfgUser').value.trim();
+    cfg.password=document.getElementById('cfgPassword').value;
+  } else { cfg.filepath=document.getElementById('cfgFilepath').value.trim(); }
+  return cfg;
+}
+async function testConnFromModal() {
+  const cfg=readConfigForm();
+  if (!cfg.alias){toast('请填写连接别名','warning');return;}
+  const res=await api('/api/config/test_conn',cfg);
+  if (res.code===0){toast('✅ 连接成功','success');if(cfg.id){dsStatus[cfg.id]='ok';renderTree();}}
+  else {toast('❌ '+res.message,'error');if(cfg.id){dsStatus[cfg.id]='fail';renderTree();}}
+}
+async function testConnectionById(id) {
+  const res=await api('/api/config/test_conn',{id});
+  if (res.code===0){toast('✅ 连接成功','success');dsStatus[id]='ok';}
+  else {toast('❌ '+res.message,'error');dsStatus[id]='fail';}
+  renderTree();
+}
+async function saveConfig() {
+  const cfg=readConfigForm();
+  if (!cfg.alias){toast('请填写连接别名','warning');return;}
+  const res=await api('/api/config/save',cfg);
+  if (res.code===0){closeConfigModal();toast('保存成功','success');await loadConfigs();}
+  else {toast(res.message,'error');}
+}
+async function deleteConfig(id) {
+  if (!confirm('确认删除此数据源？')) return;
+  const res=await api('/api/config/del',{id});
+  if (res.code===0){
+    toast('删除成功','success');
+    if (compareDb.db1&&compareDb.db1.id===id) removeCompareDb(1);
+    if (compareDb.db2&&compareDb.db2.id===id) removeCompareDb(2);
+    delete treeState['ds_'+id];
+    await loadConfigs();
+  } else {toast(res.message,'error');}
+}
+
+// ============================================================
+// SQL编辑器
+// ============================================================
+const sqlInput = document.getElementById('sqlInput');
+function updateLineNumbers() {
+  const lines = sqlInput.value.split('\n');
+  const count = Math.max(lines.length, 1);
+  let html = '';
+  for (let i = 1; i <= count; i++) html += '<div>'+i+'</div>';
+  document.getElementById('line-numbers').innerHTML = html;
+}
+sqlInput.addEventListener('input', function() {
+  updateLineNumbers();
+  if (activeTabIdx >= 0 && activeTabIdx < resultTabs.length) {
+    const tab = resultTabs[activeTabIdx];
+    tab.dirty = true;
+    tab.sql = sqlInput.value;
+    // debounce持久化到后端
+    if (tab._id) {
+      if (tabSaveTimer) clearTimeout(tabSaveTimer);
+      tabSaveTimer = setTimeout(function() {
+        api('/api/tabs/update', { id: tab._id, sql: tab.sql });
+        tab.dirty = false;
+        renderTabs();
+      }, 800);
+    }
+  }
+});
+sqlInput.addEventListener('scroll', () => { document.getElementById('line-numbers').scrollTop = sqlInput.scrollTop; });
+function getSelectedOrAllSQL() {
+  const start = sqlInput.selectionStart, end = sqlInput.selectionEnd;
+  if (start !== end) return sqlInput.value.substring(start, end).trim();
+  return sqlInput.value.trim();
+}
+function formatSQL() {
+  let sql = sqlInput.value;
+  const breakers = ['SELECT','FROM','WHERE','GROUP BY','ORDER BY','HAVING','LIMIT','LEFT JOIN','RIGHT JOIN','INNER JOIN','JOIN','UNION'];
+  for (const kw of breakers) {
+    const re = new RegExp('\\b'+kw.replace(/ /g,'\\s+')+'\\b', 'gi');
+    sql = sql.replace(re, '\n'+kw.toUpperCase());
+  }
+  sql = sql.replace(/\n\s*\n/g, '\n').trim();
+  const lines = sql.split('\n');
+  let result = '';
+  for (let i = 0; i < lines.length; i++) {
+    const t = lines[i].trim();
+    if (i === 0) result += t;
+    else if (/^(SELECT|FROM|WHERE|GROUP BY|ORDER BY|HAVING|LIMIT|LEFT|RIGHT|INNER|JOIN|UNION)/i.test(t)) result += '\n' + t;
+    else result += '\n  ' + t;
+  }
+  sqlInput.value = result;
+  updateLineNumbers();
+  toast('SQL已格式化', 'success');
+}
+function clearEditor() { sqlInput.value = ''; updateLineNumbers(); }
+
+// ============================================================
+// SQL历史（后端持久化）
+// ============================================================
+async function loadHistory() {
+  const res = await api('/api/history/list');
+  if (res.code === 0) { sqlHistory = res.data || []; }
+  renderHistorySidebar();
+}
+async function addHistory(sql) {
+  await api('/api/history/add', { sql: sql });
+  await loadHistory();
+}
+async function deleteHistory(id) {
+  await api('/api/history/del', { id: id });
+  await loadHistory();
+}
+function renderHistorySidebar() {
+  const container = document.getElementById('sidebar-history-list');
+  if (!sqlHistory.length) {
+    container.innerHTML = '<div style="text-align:center;color:var(--text-aux);padding:12px;font-size:11px;">暂无历史记录</div>';
+    return;
+  }
+  let html = '';
+  for (let i = 0; i < sqlHistory.length; i++) {
+    const h = sqlHistory[i];
+    const label = h.sql.length > 50 ? h.sql.substring(0,50)+'...' : h.sql;
+    html += '<div class="sidebar-history-item" onclick="onHistoryItemClick('+i+')" title="'+esc(h.sql)+'">';
+    html += '<span class="h-sql">'+esc(label)+'</span>';
+    html += '<span class="h-del" onclick="event.stopPropagation();deleteHistory('+h.id+')" title="删除">×</span>';
+    html += '</div>';
+  }
+  container.innerHTML = html;
+}
+function onHistoryItemClick(idx) {
+  const h = sqlHistory[idx];
+  if (h) { sqlInput.value = h.sql; updateLineNumbers(); toast('已加载SQL历史', 'success'); }
+}
+async function clearHistory() {
+  if (!confirm('确认清空所有SQL历史？')) return;
+  for (const h of sqlHistory) { await api('/api/history/del', { id: h.id }); }
+  sqlHistory = [];
+  renderHistorySidebar();
+  toast('历史已清空', 'success');
+}
+
+// ============================================================
+// 执行查询
+// ============================================================
+async function executeQuery(selectedOnly) {
+  if (!compareDb.db1) { toast('请先在左侧点击选择一个数据源','warning'); return; }
+  const sql = selectedOnly ? getSelectedOrAllSQL() : sqlInput.value.trim();
+  if (!sql) { toast('请输入SQL语句','warning'); return; }
+  const pk = document.getElementById('pkInput').value.trim();
+  const body = { sql:sql, db1_id:compareDb.db1.id, db2_id:compareDb.db2?compareDb.db2.id:'', pk_column:pk };
+  showLoading();
+  const res = await api('/api/sql/query', body);
+  hideLoading();
+  if (res.code === 0) {
+    addHistory(sql);
+    const data = res.data;
+    // DataGrip风格：始终更新当前tab，不自动新建tab
+    if (activeTabIdx < 0 || !resultTabs[activeTabIdx]) {
+      // 没有tab时自动创建一个
+      await newTab();
+    }
+    const tab = resultTabs[activeTabIdx];
+    tab.sql = sql; tab.pk = pk;
+    tab.results = (data.results||[])[0] || null;
+    tab.db1Alias = data.db1_alias; tab.db2Alias = data.db2_alias;
+    tab.singleMode = data.single_mode;
+    tab.dirty = false;
+    if (tab._id) api('/api/tabs/update', { id: tab._id, sql: sql });
+    renderTabs(); selectTab(activeTabIdx);
+    toast('查询完成', 'success');
+  } else { toast('查询失败: '+res.message, 'error'); }
+}
+async function killQuery() { toast('当前查询已终止或超时，可继续操作', 'warning'); }
+
+// ============================================================
+// Tab管理
+// ============================================================
+function renderTabs() {
+  const container = document.getElementById('editor-tabs');
+  let html = '';
+  for (let i = 0; i < resultTabs.length; i++) {
+    const tab = resultTabs[i];
+    const label = tab.name || ('Query-'+(i+1));
+    const diffCount = countDiffs(tab.results);
+    const isActive = i === activeTabIdx;
+    const dirtyDot = tab.dirty ? '<span style="color:var(--blue);font-weight:bold;" title="未保存"> ●</span>' : '';
+    html += '<div class="editor-tab'+(isActive?' active':'')+'" onclick="selectTab('+i+')" ondblclick="renameTab('+i+')" title="'+esc(label)+' — 双击重命名">';
+    html += '<span>'+esc(label)+dirtyDot+'</span>';
+    if (diffCount > 0) html += '<span class="tab-badge">'+diffCount+'</span>';
+    html += '<span class="tab-close" onclick="event.stopPropagation();closeTab('+i+')">×</span>';
+    html += '</div>';
+  }
+  html += '<div class="editor-tab" onclick="newTab()" title="新建查询" style="color:var(--text-aux);font-weight:600;">+</div>';
+  container.innerHTML = html;
+}
+function countDiffs(sr) {
+  if (!sr||!sr.diff||!sr.diff.pairs) return 0;
+  let n=0;
+  for (const p of sr.diff.pairs) n+=p.diff_cols.length;
+  n+=(sr.diff.db1_only||[]).length+(sr.diff.db2_only||[]).length;
+  return n;
+}
+async function loadTabs() {
+  const res = await api('/api/tabs/list');
+  if (res.code === 0 && res.data) {
+    for (const t of res.data) {
+      resultTabs.push({
+        _id: t.id, name: t.name, sql: t.sql || '', pk: '',
+        results: null, db1Alias: '', db2Alias: '', singleMode: true,
+        page: 0, sort: {}, filter: {}, dirty: false
+      });
+      if (t.name.match(/^Query-(\d+)$/)) {
+        const n = parseInt(RegExp.$1);
+        if (n > tabCounter) tabCounter = n;
+      }
+    }
+  }
+  // 如果没有tab，新建一个默认的
+  if (resultTabs.length === 0) {
+    await newTab('Query-1');
+  } else {
+    activeTabIdx = 0;
+    const tab = resultTabs[0];
+    sqlInput.value = tab.sql || '';
+    updateLineNumbers();
+  }
+  renderTabs();
+  if (resultTabs[0] && resultTabs[0].results) renderTabContent();
+}
+
+function syncTabSave(tab) {
+  // debounce: save sql changes to backend
+  if (tabSaveTimer) clearTimeout(tabSaveTimer);
+  tabSaveTimer = setTimeout(async function() {
+    if (tab._id) {
+      await api('/api/tabs/update', { id: tab._id, sql: tab.sql });
+    }
+  }, 500);
+}
+
+async function selectTab(idx) {
+  // 保存当前tab的editor内容
+  if (activeTabIdx >= 0 && activeTabIdx < resultTabs.length) {
+    const oldTab = resultTabs[activeTabIdx];
+    if (oldTab.sql !== sqlInput.value) {
+      oldTab.sql = sqlInput.value;
+      oldTab.dirty = true;
+    }
+  }
+  activeTabIdx = idx;
+  // 加载新tab的SQL到编辑器
+  if (idx >= 0 && idx < resultTabs.length) {
+    const tab = resultTabs[idx];
+    sqlInput.value = tab.sql || '';
+    updateLineNumbers();
+    document.getElementById('pkInput').value = tab.pk || '';
+  }
+  renderTabs(); renderTabContent();
+}
+async function newTab(name) {
+  if (activeTabIdx >= 0 && activeTabIdx < resultTabs.length) {
+    const oldTab = resultTabs[activeTabIdx];
+    oldTab.sql = sqlInput.value;
+    if (oldTab._id) api('/api/tabs/update', { id: oldTab._id, sql: oldTab.sql });
+  }
+  tabCounter++;
+  const tabName = name || ('Query-'+tabCounter);
+  // 持久化到后端
+  const res = await api('/api/tabs/save', { name: tabName, sql: '' });
+  const tab = {
+    _id: res.code === 0 ? res.data.id : null,
+    sql: '', pk: '', results: null, db1Alias: '', db2Alias: '',
+    singleMode: true, page: 0, sort: {}, filter: {},
+    name: tabName, filePath: null, dirty: false
+  };
+  resultTabs.push(tab);
+  activeTabIdx = resultTabs.length - 1;
+  sqlInput.value = '';
+  document.getElementById('pkInput').value = '';
+  updateLineNumbers();
+  renderTabs();
+  document.getElementById('tab-content').innerHTML = '<div style="display:flex;align-items:center;justify-content:center;height:100%;color:var(--text-aux);font-size:13px;">输入SQL后点击 ▶ 执行</div>';
+}
+async function closeTab(idx) {
+  const tab = resultTabs[idx];
+  if (!tab) return;
+  // DataGrip风格：关闭前检查未保存内容
+  if (tab.dirty) {
+    if (!confirm('当前tab有未保存的修改，确定关闭吗？')) return;
+  }
+  if (tab && tab._id) await api('/api/tabs/del', { id: tab._id });
+  resultTabs.splice(idx,1);
+  if (resultTabs.length===0){
+    // 保持至少一个空tab
+    await newTab();
+    renderTabs(); return;
+  }
+  if (activeTabIdx>=resultTabs.length) activeTabIdx=resultTabs.length-1;
+  if (activeTabIdx>idx) activeTabIdx--;
+  renderTabs(); selectTab(activeTabIdx);
+}
+async function closeAllTabs() {
+  const dirtyTabs = resultTabs.filter(t => t.dirty);
+  if (dirtyTabs.length > 0) {
+    if (!confirm('有 '+dirtyTabs.length+' 个tab存在未保存的修改，确定全部关闭吗？')) return;
+  }
+  for (const tab of resultTabs) {
+    if (tab._id) await api('/api/tabs/del', { id: tab._id });
+  }
+  resultTabs=[]; activeTabIdx=-1; tabCounter=0;
+  await newTab();
+  renderTabs();
+}
+
+async function renameTab(idx) {
+  const tab = resultTabs[idx];
+  if (!tab) return;
+  const newName = prompt('重命名查询:', tab.name || '');
+  if (newName && newName.trim()) {
+    tab.name = newName.trim();
+    if (tab._id) await api('/api/tabs/update', { id: tab._id, name: tab.name });
+    renderTabs();
+  }
+}
+
+function openSqlFile(input) {
+  const file = input.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = async function(e) {
+    const sql = e.target.result;
+    const name = file.name.replace(/\.(sql|txt)$/i, '');
+    if (activeTabIdx >= 0 && resultTabs[activeTabIdx] && !resultTabs[activeTabIdx].sql && !resultTabs[activeTabIdx].results) {
+      const tab = resultTabs[activeTabIdx];
+      tab.sql = sql; tab.name = name; tab.filePath = file.name;
+      if (tab._id) await api('/api/tabs/update', { id: tab._id, name: name, sql: sql });
+      sqlInput.value = sql; updateLineNumbers();
+      renderTabs();
+      toast('已加载: '+file.name, 'success');
+    } else {
+      await newTab(name);
+      const tab = resultTabs[activeTabIdx];
+      tab.sql = sql; tab.filePath = file.name;
+      if (tab._id) await api('/api/tabs/update', { id: tab._id, sql: sql });
+      sqlInput.value = sql; updateLineNumbers();
+      renderTabs();
+      toast('已加载: '+file.name, 'success');
+    }
+  };
+  reader.readAsText(file);
+  input.value = '';
+}
+
+function saveSqlFile() {
+  if (activeTabIdx < 0 || !resultTabs[activeTabIdx]) { toast('没有可保存的内容', 'warning'); return; }
+  const tab = resultTabs[activeTabIdx];
+  const sql = tab.sql || sqlInput.value;
+  if (!sql) { toast('当前查询为空', 'warning'); return; }
+  const filename = (tab.name || 'query') + '.sql';
+  const blob = new Blob([sql], { type: 'text/sql' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = filename;
+  document.body.appendChild(a); a.click();
+  document.body.removeChild(a); URL.revokeObjectURL(url);
+  tab.name = tab.name || filename.replace('.sql','');
+  tab.filePath = filename;
+  tab.dirty = false;
+  renderTabs();
+  toast('已保存: '+filename, 'success');
+}
+
+// ============================================================
+// Tab内容渲染（表格、分页、筛选、排序、Diff高亮）
+// ============================================================
+function renderTabContent() {
+  if (activeTabIdx<0||activeTabIdx>=resultTabs.length) return;
+  const tab=resultTabs[activeTabIdx], sr=tab.results;
+  const container=document.getElementById('tab-content');
+  const header=document.getElementById('result-header');
+  container.innerHTML='';
+  header.style.display='none';
+  if (!sr) {
+    container.innerHTML='<div style="display:flex;align-items:center;justify-content:center;height:100%;color:var(--text-aux);font-size:13px;">输入SQL后点击 ▶ 执行</div>';
+    return;
+  }
+  if (sr.error){container.innerHTML='<div style="padding:20px;color:var(--red);text-align:center;">❌ '+esc(sr.error)+'</div>';return;}
+  let html='';
+  if ((sr.db1&&sr.db1.has_more)||(sr.db2&&sr.db2.has_more)) html+='<div style="padding:4px 8px;background:#fef7e0;color:#7c6800;font-size:11px;border-radius:4px;margin-bottom:8px;">⚠ 结果已截断（仅显示前20行），可分页查看</div>';
+  // result header
+  let hdrParts = [];
+  if (sr.db1) hdrParts.push('<b>'+esc(tab.db1Alias||'库A')+'</b>: '+(sr.db1.total_rows||sr.db1.rows.length)+' 行');
+  if (sr.db2&&!tab.singleMode) hdrParts.push('<b>'+esc(tab.db2Alias||'库B')+'</b>: '+(sr.db2.total_rows||sr.db2.rows.length)+' 行');
+  if (sr.diff&&sr.diff.pairs){
+    let dc=0; for(const p of sr.diff.pairs)dc+=p.diff_cols.length;
+    hdrParts.push('差异: <span style="color:var(--red);">'+dc+'</span> 处');
+  }
+  // DEBUG: 打印diff数据
+  if(sr.diff){
+    console.group('%c[SQL Diff Debug] diff数据','color:#e67e22;font-weight:bold');
+    console.log('table_name:',sr.diff.table_name);
+    console.log('pk_columns:',sr.diff.pk_columns);
+    console.log('pairs 数量:',(sr.diff.pairs||[]).length);
+    if(sr.diff.pairs) sr.diff.pairs.forEach((p,i)=>{
+      console.log('  pair['+i+'] db1_idx='+p.db1_idx+' db2_idx='+p.db2_idx+' diff_cols:',p.diff_cols);
+    });
+    console.log('db1_only:',sr.diff.db1_only);
+    console.log('db2_only:',sr.diff.db2_only);
+    console.log('DB1 columns:',sr.db1?sr.db1.columns:'(无)');
+    console.log('DB2 columns:',sr.db2?sr.db2.columns:'(无)');
+    console.groupEnd();
+  }
+  if (hdrParts.length) { header.innerHTML = hdrParts.join(' &nbsp;|&nbsp; '); header.style.display = 'flex'; }
+  if (sr.db1){
+    html+='<div class="result-table-wrap"><div class="result-table-header db1"><span>📊 '+esc(tab.db1Alias||'数据库1')+' — 共 '+(sr.db1.total_rows||sr.db1.rows.length)+' 行</span><input class="filter-input" placeholder="筛选..." oninput="applyFilter(\'db1\',this.value)" /></div>';
+    html+=renderSingleTable(sr.db1,'db1',tab,sr.diff)+'</div>';
+  }
+  if (sr.db2&&!tab.singleMode){
+    html+='<div class="result-table-wrap"><div class="result-table-header db2"><span>📊 '+esc(tab.db2Alias||'数据库2')+' — 共 '+(sr.db2.total_rows||sr.db2.rows.length)+' 行</span><input class="filter-input" placeholder="筛选..." oninput="applyFilter(\'db2\',this.value)" /></div>';
+    html+=renderSingleTable(sr.db2,'db2',tab,sr.diff)+'</div>';
+  }
+  const tr=sr.db1?sr.db1.rows.length:0;
+  if (tr>0){
+    const ps=20,mp=Math.max(1,Math.ceil(tr/ps)),cur=tab.page||0;
+    html+='<div class="pagination"><span>共 '+tr+' 行 | 每页'+ps+'条</span><button '+(cur<=0?'disabled':'')+' onclick="changePage('+(cur-1)+')">←</button><span>第 <input value="'+(cur+1)+'" onchange="gotoPage(this.value,'+mp+')" /> / '+mp+' 页</span><button '+(cur>=mp-1?'disabled':'')+' onclick="changePage('+(cur+1)+')">→</button></div>';
+  }
+  container.innerHTML=html;
+}
+
+function renderSingleTable(dbResult,dbSide,tab,diffData){
+  const cols=dbResult.columns||[],allRows=dbResult.rows||[],page=tab.page||0,ps=20,sr=page*ps;
+  // 每行附带原始索引，避免 indexOf 在重复行时返回错误索引导致误标黄色
+  let indexed=allRows.map((r,i)=>({row:r,idx:i}));
+  const ft=(tab.filter&&tab.filter[dbSide])?tab.filter[dbSide].toLowerCase():'';
+  if(ft)indexed=indexed.filter(({row:r})=>r.some(c=>c!==null&&c!==undefined&&String(c).toLowerCase().indexOf(ft)>=0));
+  const disp=indexed.slice(sr,sr+ps);
+  if(!cols.length)return'<div style="text-align:center;color:var(--text-aux);padding:12px;font-size:12px;">(空结果集)</div>';
+  const dm={},us={};
+  if(diffData&&diffData.pairs){for(const p of diffData.pairs){const ri=dbSide==='db1'?p.db1_idx:p.db2_idx;for(const cn of p.diff_cols)dm[ri+':'+cn]=true;}
+    const um=dbSide==='db1'?(diffData.db1_only||[]):(diffData.db2_only||[]);for(const i of um)us[i]=true;}
+  const sk=tab.sort&&tab.sort[dbSide];let sorted=disp.slice();
+  if(sk&&sk.col<cols.length){sorted.sort((a,b)=>{const va=a.row[sk.col],vb=b.row[sk.col];if(va===null&&vb===null)return 0;if(va===null)return 1;if(vb===null)return-1;if(typeof va==='number'&&typeof vb==='number')return va-vb;return String(va).localeCompare(String(vb),'zh-CN');});if(sk.dir==='desc')sorted.reverse();}
+  const hasEdit = diffData && diffData.pk_columns && diffData.pk_columns.length > 0 && diffData.table_name;
+  let h='<div style="overflow-x:auto;max-height:400px;"><table class="result-table"><thead><tr>';
+  for(let ci=0;ci<cols.length;ci++){let sc='';if(sk&&sk.col===ci)sc=sk.dir==='asc'?'sort-asc':'sort-desc';h+='<th class="'+sc+'" onclick="toggleTableSort(\''+dbSide+'\','+ci+')" ondblclick="showHeaderDiffModal('+ci+')" title="单击排序 | 双击对比列名">'+esc(cols[ci])+'</th>';}
+  h+='</tr></thead><tbody>';
+  for(let ri=0;ri<sorted.length;ri++){const oi=sorted[ri].idx,row=sorted[ri].row,iu=us[oi];let rc='';if(iu)rc=dbSide==='db1'?'row-del':'row-add';h+='<tr class="'+rc+'">';
+    for(let ci=0;ci<cols.length;ci++){const isd=dm[oi+':'+cols[ci]],v=row[ci];
+      h+='<td class="'+(isd?'cell-diff':'')+'" id="cell-'+dbSide+'-'+oi+'-'+ci+'" ondblclick="showCellDiffModal('+oi+','+ci+',\''+dbSide+'\')">';
+      h+='<span class="cell-val">'+(v===null||v===undefined?'<span class="null-value">&lt;null&gt;</span>':esc(String(v)))+'</span>';
+      h+='<button class="cell-copy" onclick="event.stopPropagation();copyCell('+oi+','+ci+',\''+dbSide+'\')" title="复制">📋</button>';
+      if(hasEdit) h+='<button class="cell-edit-icon" onclick="event.stopPropagation();startCellEdit(\''+dbSide+'\','+oi+','+ci+')" title="编辑">✎</button>';
+      h+='</td>';}
+    h+='</tr>';}
+  h+='</tbody></table></div>';return h;
+}
+
+function applyFilter(dbSide,text){if(activeTabIdx<0)return;const tab=resultTabs[activeTabIdx];if(!tab.filter)tab.filter={};tab.filter[dbSide]=text;tab.page=0;renderTabContent();}
+function toggleTableSort(dbSide,ci){if(activeTabIdx<0)return;const tab=resultTabs[activeTabIdx];if(!tab.sort)tab.sort={};const cur=tab.sort[dbSide];if(cur&&cur.col===ci){if(cur.dir==='asc')cur.dir='desc';else delete tab.sort[dbSide];}else{tab.sort[dbSide]={col:ci,dir:'asc'};}tab.page=0;renderTabContent();}
+function changePage(np){if(activeTabIdx<0)return;resultTabs[activeTabIdx].page=Math.max(0,np);renderTabContent();}
+function gotoPage(v,mp){const n=parseInt(v);if(isNaN(n)||n<1)return;changePage(Math.min(n-1,mp-1));}
+
+function copyCell(ri,ci,dbSide){if(activeTabIdx<0)return;const tab=resultTabs[activeTabIdx],sr=tab.results,dr=dbSide==='db1'?sr.db1:sr.db2;if(!dr||!dr.rows[ri])return;const v=dr.rows[ri][ci],t=v===null||v===undefined?'NULL':String(v);copyText(t);toast('已复制: '+(t.length>30?t.substring(0,30)+'...':t),'success');}
+// ============================================================
+// 行内编辑
+// ============================================================
+let editState = null; // {dbSide, rowIdx, colIdx, oldValue, tdElement}
+
+function startCellEdit(dbSide, rowIdx, colIdx) {
+  if (activeTabIdx < 0) return;
+  const td = document.getElementById('cell-'+dbSide+'-'+rowIdx+'-'+colIdx);
+  if (!td) return;
+  const tab = resultTabs[activeTabIdx], sr = tab.results;
+  const dbResult = dbSide === 'db1' ? sr.db1 : sr.db2;
+  if (!dbResult) return;
+  const oldVal = dbResult.rows[rowIdx] ? dbResult.rows[rowIdx][colIdx] : null;
+  const oldText = oldVal === null || oldVal === undefined ? '' : String(oldVal);
+
+  // 保存状态
+  editState = { dbSide, rowIdx, colIdx, oldValue: oldVal, tdElement: td, oldHTML: td.innerHTML };
+
+  // 替换内容为编辑框
+  const input = document.createElement('input');
+  input.type = 'text'; input.value = oldText;
+  input.style.cssText = 'width:100%;border:2px solid var(--blue);outline:none;padding:2px 6px;font-size:12px;font-family:inherit;min-width:100px;background:#fff;';
+  input.setAttribute('autofocus','');
+
+  const okBtn = document.createElement('button');
+  okBtn.textContent = '✓'; okBtn.className = 'btn-ok';
+  okBtn.style.cssText = 'width:22px;border:none;cursor:pointer;font-size:11px;background:#10b981;color:#fff;display:flex;align-items:center;justify-content:center;';
+  okBtn.onclick = function(e){ e.stopPropagation(); submitCellEdit(); };
+
+  const cancelBtn = document.createElement('button');
+  cancelBtn.textContent = '✕'; cancelBtn.className = 'btn-cancel';
+  cancelBtn.style.cssText = 'width:22px;border:none;cursor:pointer;font-size:11px;background:#e5e7eb;color:#333;display:flex;align-items:center;justify-content:center;';
+  cancelBtn.onclick = function(e){ e.stopPropagation(); cancelCellEdit(); };
+
+  const overlay = document.createElement('div');
+  overlay.className = 'cell-edit-overlay';
+  overlay.appendChild(input);
+  const actions = document.createElement('div');
+  actions.className = 'cell-edit-actions';
+  actions.appendChild(cancelBtn);
+  actions.appendChild(okBtn);
+  overlay.appendChild(actions);
+
+  td.innerHTML = '';
+  td.appendChild(overlay);
+  input.focus();
+  input.select();
+
+  input.addEventListener('keydown', function(e){
+    if (e.key === 'Enter') { e.preventDefault(); submitCellEdit(); }
+    if (e.key === 'Escape') { e.preventDefault(); cancelCellEdit(); }
+  });
+}
+
+function cancelCellEdit() {
+  if (!editState) return;
+  editState.tdElement.innerHTML = editState.oldHTML;
+  editState = null;
+}
+
+function submitCellEdit() {
+  if (!editState || activeTabIdx < 0) return;
+  const { dbSide, rowIdx, colIdx, oldValue, tdElement } = editState;
+  const tab = resultTabs[activeTabIdx], sr = tab.results;
+  const diffData = sr.diff;
+  if (!diffData || !diffData.pk_columns || !diffData.table_name) {
+    cancelCellEdit(); toast('无法编辑：缺少主键信息', 'warning'); return;
+  }
+
+  // 获取输入值
+  const input = tdElement.querySelector('input');
+  if (!input) { cancelCellEdit(); return; }
+  const newText = input.value;
+
+  // 获取元数据
+  const dbResult = dbSide === 'db1' ? sr.db1 : sr.db2;
+  const row = dbResult.rows[rowIdx];
+  const colName = dbResult.columns[colIdx];
+  const pkColumns = diffData.pk_columns;
+  const tableName = diffData.table_name;
+
+  // 提取主键值
+  const pkValues = [];
+  for (const pk of pkColumns) {
+    const pkIdx = dbResult.columns.indexOf(pk);
+    if (pkIdx < 0) { cancelCellEdit(); toast('无法定位主键列: '+pk, 'error'); return; }
+    pkValues.push(dbResult.rows[rowIdx][pkIdx]);
+  }
+
+  // 确定cfg_id
+  const cfgId = dbSide === 'db1' ? (compareDb.db1 ? compareDb.db1.id : '') : (compareDb.db2 ? compareDb.db2.id : '');
+  const dbAlias = dbSide === 'db1' ? (tab.db1Alias||'库A') : (tab.db2Alias||'库B');
+
+  // 检查值是否实际变化
+  const oldText = oldValue === null || oldValue === undefined ? '' : String(oldValue);
+  if (newText === oldText) { cancelCellEdit(); return; }
+
+  // 显示确认弹窗
+  const setNull = newText === '' && oldText !== '';
+  const sqlPreview = buildUpdateSQL(tableName, pkColumns, pkValues, colName, newText, setNull);
+  document.getElementById('update-db-label').textContent = dbAlias + ' (ID: '+cfgId+')';
+  document.getElementById('update-sql-preview').textContent = sqlPreview;
+  document.getElementById('update-change-desc').innerHTML =
+    '<b>'+esc(colName)+'</b>: <span style="color:var(--red);text-decoration:line-through;">'+esc(oldText||'NULL')+'</span> → <span style="color:var(--green);font-weight:600;">'+esc(newText||'NULL')+'</span>';
+
+  // 存储待确认的更新数据
+  editState._updateData = { cfgId, tableName, pkColumns, pkValues, column: colName, newValue: newText, setNull, dbSide, rowIdx, colIdx };
+  document.getElementById('update-overlay').style.display = 'flex';
+}
+
+function buildUpdateSQL(table, pkCols, pkVals, col, newVal, setNull) {
+  let where = pkCols.map(function(pk, i){ return pk+' = '+(pkVals[i]===null?'NULL':JSON.stringify(pkVals[i])); }).join(' AND ');
+  let set = setNull ? col+' = NULL' : col+' = '+JSON.stringify(newVal);
+  return 'UPDATE '+table+' SET '+set+' WHERE '+where+';';
+}
+
+function closeUpdateModal(e) {
+  if (e && e.target !== document.getElementById('update-overlay')) return;
+  document.getElementById('update-overlay').style.display = 'none';
+}
+
+async function confirmUpdate() {
+  if (!editState || !editState._updateData) return;
+  const d = editState._updateData;
+  document.getElementById('update-confirm-btn').disabled = true;
+  document.getElementById('update-confirm-btn').textContent = '执行中...';
+
+  const res = await api('/api/data/update', {
+    cfg_id: d.cfgId,
+    table_name: d.tableName,
+    pk_columns: d.pkColumns,
+    pk_values: d.pkValues,
+    column: d.column,
+    new_value: d.newValue,
+    set_null: d.setNull
+  });
+
+  document.getElementById('update-confirm-btn').disabled = false;
+  document.getElementById('update-confirm-btn').textContent = '确认修改';
+  document.getElementById('update-overlay').style.display = 'none';
+
+  if (res.code === 0) {
+    toast('✅ '+res.message, 'success');
+    // 刷新当前查询结果
+    cancelCellEdit();
+    setTimeout(function(){ executeCurrentQuery(); }, 500);
+  } else {
+    toast('❌ '+res.message, 'error');
+    cancelCellEdit();
+  }
+}
+
+async function executeCurrentQuery() {
+  // 重新执行当前tab的SQL以刷新结果
+  if (activeTabIdx < 0) return;
+  const tab = resultTabs[activeTabIdx];
+  const pk = document.getElementById('pkInput').value.trim();
+  const body = {
+    sql: tab.sql,
+    db1_id: compareDb.db1 ? compareDb.db1.id : '',
+    db2_id: compareDb.db2 ? compareDb.db2.id : '',
+    pk_column: pk
+  };
+  const res = await api('/api/sql/query', body);
+  if (res.code === 0) {
+    const data = res.data;
+    if (data.results && data.results.length > 0) {
+      // 替换当前tab的结果
+      tab.results = data.results[0];
+      tab.page = 0;
+      tab.sort = {};
+      tab.filter = {};
+      renderTabContent();
+      toast('结果已刷新', 'success');
+    }
+  } else {
+    toast('刷新失败: '+res.message, 'error');
+  }
+}
+
+function copyText(t){if(navigator.clipboard){navigator.clipboard.writeText(t);return;}const ta=document.createElement('textarea');ta.value=t;ta.style.cssText='position:fixed;left:-9999px';document.body.appendChild(ta);ta.select();document.execCommand('copy');document.body.removeChild(ta);}
+
+// ============================================================
+// Diff弹窗（字符级diff、拖拽、磁吸——同上版逻辑）
+// ============================================================
+function showCellDiffModal(ri,ci,dbSide){
+  if(activeTabIdx<0)return;const tab=resultTabs[activeTabIdx],sr=tab.results;
+  if(!sr.db1||!sr.db2){toast('单库模式下无差异对比','warning');return;}
+  const cn=(sr.db1.columns[ci]||'');let v1=null,v2=null;
+  if(dbSide==='db1'){v1=sr.db1.rows[ri]?sr.db1.rows[ri][ci]:null;if(sr.diff&&sr.diff.pairs){const p=sr.diff.pairs.find(p=>p.db1_idx===ri);if(p){const c2=sr.db2.columns.indexOf(cn);if(c2>=0&&sr.db2.rows[p.db2_idx])v2=sr.db2.rows[p.db2_idx][c2];}}}
+  else{v2=sr.db2.rows[ri]?sr.db2.rows[ri][ci]:null;if(sr.diff&&sr.diff.pairs){const p=sr.diff.pairs.find(p=>p.db2_idx===ri);if(p){const c1=sr.db1.columns.indexOf(cn);if(c1>=0&&sr.db1.rows[p.db1_idx])v1=sr.db1.rows[p.db1_idx][c1];}}}
+  openDiffModal(cn, v1, v2, tab.db1Alias||'库A', tab.db2Alias||'库B');
+}
+function showHeaderDiffModal(ci){
+  if(activeTabIdx<0)return;const tab=resultTabs[activeTabIdx],sr=tab.results;
+  if(!sr.db1||!sr.db2)return;
+  openDiffModal('列名对比', sr.db1.columns[ci]||'', sr.db2.columns[ci]||'', tab.db1Alias||'库A', tab.db2Alias||'库B');
+}
+function openDiffModal(title, v1, v2, l1, l2){
+  document.getElementById('diffColName').textContent=title;
+  document.getElementById('diffDbLabels').textContent=l1+' ↔ '+l2;
+  const t1=v1===null||v1===undefined?'':String(v1),t2=v2===null||v2===undefined?'':String(v2);
+  diffDataCache={text1:t1,text2:t2,label1:l1,label2:l2};
+  renderCharLevelDiff(diffDataCache);
+  document.getElementById('diff-overlay').style.display='block';
+  document.getElementById('diff-window').style.display='flex';
+  document.getElementById('diff-window').style.top='8%';document.getElementById('diff-window').style.left='7.5%';
+}
+function renderCharLevelDiff(d){
+  const{t1,t2}=d.text1?{t1:d.text1,t2:d.text2}:{t1:'',t2:''}; // already strings above
+  const _t1=d.text1, _t2=d.text2;
+  const ld=Diff.diffLines(_t1,_t2);
+  let ll=[],rl=[],ln1=1,ln2=1;
+  for(const p of ld){
+    const pl=p.value.split('\n');if(pl[pl.length-1]==='')pl.pop();
+    for(let li=0;li<pl.length;li++){
+      const line=pl[li];
+      if(p.added){ll.push({ln:'',text:'',cls:'empty'});rl.push({ln:ln2++,text:line,cls:'add'});}
+      else if(p.removed){ll.push({ln:ln1++,text:line,cls:'del'});rl.push({ln:'',text:'',cls:'empty'});}
+      else{
+        const leftLine=_t1.split('\n')[ln1-1]||'',rightLine=_t2.split('\n')[ln2-1]||'';
+        if(leftLine!==rightLine){
+          const cd=Diff.diffChars(leftLine,rightLine);let lh='',rh='';
+          for(const cp of cd){if(cp.added)rh+='<span class="char-add">'+esc(cp.value)+'</span>';else if(cp.removed)lh+='<span class="char-del">'+esc(cp.value)+'</span>';else{lh+=esc(cp.value);rh+=esc(cp.value);}}
+          ll.push({ln:ln1++,text:lh,cls:'del',html:true});rl.push({ln:ln2++,text:rh,cls:'add',html:true});
+        }else{ll.push({ln:ln1++,text:line,cls:''});rl.push({ln:ln2++,text:line,cls:''});}
+      }
+    }
+  }
+  let lh='',rh='';
+  for(const l of ll)lh+='<div class="diff-line '+l.cls+'"><span class="ln">'+l.ln+'</span><span class="content">'+(l.html?l.text:esc(l.text))+'</span></div>';
+  for(const l of rl)rh+='<div class="diff-line '+l.cls+'"><span class="ln">'+l.ln+'</span><span class="content">'+(l.html?l.text:esc(l.text))+'</span></div>';
+  document.getElementById('diffLeftPanel').innerHTML=lh;
+  document.getElementById('diffRightPanel').innerHTML=rh;
+  let ad=0,rm=0;for(const l of rl)if(l.cls==='add'&&l.text)ad++;for(const l of ll)if(l.cls==='del'&&l.text)rm++;
+  document.getElementById('diffStats').textContent='−'+rm+' +'+ad;
+}
+function closeDiffModal(){document.getElementById('diff-overlay').style.display='none';document.getElementById('diff-window').style.display='none';}
+function copyDiffSide(s){if(!diffDataCache)return;copyText(s==='left'?diffDataCache.text1:diffDataCache.text2);toast('已复制'+(s==='left'?'左侧':'右侧')+'内容','success');}
+function copyDiffUnified(){if(!diffDataCache)return;const d=diffDataCache;const ud=Diff.diffLines(d.text1,d.text2);const l1=d.text1.split('\n'),l2=d.text2.split('\n');let u='--- '+(d.label1||'a')+'\n+++ '+(d.label2||'b')+'\n@@ -1,'+Math.max(l1.length,1)+' +1,'+Math.max(l2.length,1)+' @@\n';for(const p of ud){const pl=p.value.split('\n');if(pl[pl.length-1]==='')pl.pop();for(const line of pl){if(p.added)u+='+'+line+'\n';else if(p.removed)u+='-'+line+'\n';else u+=' '+line+'\n';}}copyText(u);toast('已复制Diff文本','success');}
+
+// Diff拖拽
+function startDiffDrag(e){if(e.target.tagName==='BUTTON')return;e.preventDefault();diffWinState.dragging=true;const w=document.getElementById('diff-window'),r=w.getBoundingClientRect();diffWinState.offsetX=e.clientX-r.left;diffWinState.offsetY=e.clientY-r.top;document.addEventListener('mousemove',onDiffDrag);document.addEventListener('mouseup',stopDiffDrag);}
+function onDiffDrag(e){if(!diffWinState.dragging)return;const w=document.getElementById('diff-window');w.style.top=Math.max(0,e.clientY-diffWinState.offsetY)+'px';w.style.left=Math.max(0,e.clientX-diffWinState.offsetX)+'px';w.style.right='auto';w.style.bottom='auto';}
+function stopDiffDrag(){diffWinState.dragging=false;document.removeEventListener('mousemove',onDiffDrag);document.removeEventListener('mouseup',stopDiffDrag);}
+function startDiffGutterDrag(e){e.preventDefault();diffGutterState.dragging=true;document.addEventListener('mousemove',onDiffGutterDrag);document.addEventListener('mouseup',stopDiffGutterDrag);}
+function onDiffGutterDrag(e){if(!diffGutterState.dragging)return;const b=document.getElementById('diff-body'),r=b.getBoundingClientRect(),lw=e.clientX-r.left,tw=r.width,gw=6,mw=120,c=Math.max(mw,Math.min(tw-mw-gw,lw));const h=tw/2;let f=c;if(Math.abs(c-h)<15)f=h;document.getElementById('diffLeftPanel').style.width=(f-gw/2)+'px';}
+function stopDiffGutterDrag(){diffGutterState.dragging=false;document.removeEventListener('mousemove',onDiffGutterDrag);document.removeEventListener('mouseup',stopDiffGutterDrag);}
+
+// ============================================================
+// 侧边栏 & 分割线拖拽
+// ============================================================
+function startSidebarResize(e){e.preventDefault();sidebarResizeState.dragging=true;document.addEventListener('mousemove',onSidebarResize);document.addEventListener('mouseup',stopSidebarResize);}
+function onSidebarResize(e){if(!sidebarResizeState.dragging)return;document.getElementById('sidebar').style.width=Math.max(200,Math.min(500,e.clientX))+'px';}
+function stopSidebarResize(){sidebarResizeState.dragging=false;document.removeEventListener('mousemove',onSidebarResize);document.removeEventListener('mouseup',stopSidebarResize);}
+function startHSplitterDrag(e){e.preventDefault();hSplitterState.dragging=true;document.addEventListener('mousemove',onHSplitterDrag);document.addEventListener('mouseup',stopHSplitterDrag);}
+function onHSplitterDrag(e){if(!hSplitterState.dragging)return;const m=document.getElementById('main'),mr=m.getBoundingClientRect(),eh=e.clientY-mr.top,th=mr.height,me=100,mr2=80,c=Math.max(me,Math.min(th-mr2-4,eh));document.getElementById('editor-panel').style.height=c+'px';}
+function stopHSplitterDrag(){hSplitterState.dragging=false;document.removeEventListener('mousemove',onHSplitterDrag);document.removeEventListener('mouseup',stopHSplitterDrag);}
+
+// 侧边栏历史区域拖拽分割
+function startHistorySplitterDrag(e){e.preventDefault();historySplitterState.dragging=true;historySplitterState.startY=e.clientY;historySplitterState.startH=document.getElementById('sidebar-history').offsetHeight;document.addEventListener('mousemove',onHistorySplitterDrag);document.addEventListener('mouseup',stopHistorySplitterDrag);}
+function onHistorySplitterDrag(e){if(!historySplitterState.dragging)return;const dy=historySplitterState.startY-e.clientY;const nh=Math.max(60,Math.min(400,historySplitterState.startH+dy));document.getElementById('sidebar-history').style.height=nh+'px';}
+function stopHistorySplitterDrag(){historySplitterState.dragging=false;document.removeEventListener('mousemove',onHistorySplitterDrag);document.removeEventListener('mouseup',stopHistorySplitterDrag);}
+
+// ============================================================
+// 快捷键
+// ============================================================
+document.addEventListener('keydown',function(e){
+  if(e.ctrlKey&&e.key==='Enter'){e.preventDefault();executeQuery(false);}
+  if(e.key==='Escape'){
+    if(document.getElementById('diff-window').style.display==='flex'){closeDiffModal();return;}
+    if(document.getElementById('config-overlay').style.display==='flex'){closeConfigModal();return;}
+  }
+  if(e.ctrlKey&&e.key==='s'){e.preventDefault();const s=sqlInput.value.trim();if(s){addHistory(s);toast('SQL已保存到历史','success');}}
+});
+
+// ============================================================
+// 工具
+// ============================================================
+function esc(s){if(s===null||s===undefined)return'';return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+
+// ============================================================
+// 初始化
+// ============================================================
+(function init(){
+  loadConfigs();
+  loadHistory();
+  loadTabs();
+  updateLineNumbers();
+})();
+</script>
+</body>
+</html>
