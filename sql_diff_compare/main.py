@@ -309,23 +309,23 @@ def _create_mysql_connection(cfg: dict) -> Any:
     return conn
 
 
-def _create_sqlite_connection(cfg: dict) -> Any:
+def _create_sqlite_connection(cfg: dict, readonly: bool = True) -> Any:
     """创建SQLite临时连接"""
     filepath = cfg.get("filepath", "")
     if not os.path.exists(filepath):
         raise FileNotFoundError(f"SQLite数据库文件不存在: {filepath}")
-    # 只读模式打开，避免误修改
-    conn = sqlite3.connect(f"file:{filepath}?mode=ro", uri=True, timeout=SQL_TIMEOUT)
+    mode = "ro" if readonly else "rw"
+    conn = sqlite3.connect(f"file:{filepath}?mode={mode}", uri=True, timeout=SQL_TIMEOUT)
     return conn
 
 
-def create_connection(cfg: dict) -> Any:
+def create_connection(cfg: dict, readonly: bool = True) -> Any:
     """根据数据源类型创建数据库连接"""
     db_type = cfg.get("type", "mysql").lower()
     if db_type == "mysql":
         return _create_mysql_connection(cfg)
     elif db_type == "sqlite":
-        return _create_sqlite_connection(cfg)
+        return _create_sqlite_connection(cfg, readonly=readonly)
     else:
         raise ValueError(f"不支持的数据源类型: {db_type}")
 
@@ -621,23 +621,35 @@ def _get_sqlite_primary_keys(conn, table_name: str) -> list:
         cursor.close()
 
 
-def _to_str(val) -> str:
-    """值转字符串，与 _serialize_cell 保持一致的类型归一化，确保肉眼相同的值判等"""
+def _norm_for_compare(val) -> str:
+    """值归一化：与 _serialize_cell 保持完全一致的转换逻辑，确保 diff 结果和前端显示匹配"""
     if val is None:
-        return "__NULL__"
+        return None
+    if isinstance(val, bool):
+        return str(val).lower()
+    if isinstance(val, (int, float)):
+        return str(val)
     if isinstance(val, bytes):
         try:
             return val.decode("utf-8")
         except Exception:
-            return str(val)
+            return val.hex()
     if isinstance(val, datetime):
         return val.strftime("%Y-%m-%d %H:%M:%S")
     return str(val)
 
 
 def _cells_differ(val1, val2) -> bool:
-    """类型归一化后做字符串对比"""
-    return _to_str(val1) != _to_str(val2)
+    """通过序列化归一化后对比，保证和后端序列化/前端渲染结果一致"""
+    if val1 is None and val2 is None:
+        return False
+    if val1 is None or val2 is None:
+        return True
+    # 纯数值类型（排除 bool）：用数值比较，避免 int 42 vs float 42.0 误判
+    if (isinstance(val1, (int, float)) and isinstance(val2, (int, float))
+            and not isinstance(val1, bool) and not isinstance(val2, bool)):
+        return val1 != val2
+    return _norm_for_compare(val1) != _norm_for_compare(val2)
 
 
 def _serialize_cell(val) -> str:
@@ -650,7 +662,7 @@ def _serialize_cell(val) -> str:
         try:
             return val.decode("utf-8")
         except Exception:
-            return str(val)
+            return val.hex()
     if isinstance(val, datetime):
         return val.strftime("%Y-%m-%d %H:%M:%S")
     return str(val)
@@ -749,7 +761,7 @@ def compute_diff(db1_result: dict, db2_result: dict, manual_pk: str,
         for idx2, row2 in enumerate(db2_rows):
             pk_values = tuple(row2[db2_cols.index(pk)] if pk in db2_cols else None for pk in pk_columns)
             raw_types = tuple(type(v).__name__ for v in pk_values)
-            key = tuple("__NULL__" if v is None else _to_str(v) for v in pk_values)
+            key = tuple("__NULL__" if v is None else _norm_for_compare(v) for v in pk_values)
             db2_pk_index.setdefault(key, []).append(idx2)
             if idx2 < 3:
                 logger.info("DB2 row[%d] PK值=%s 类型=%s key=%s", idx2, pk_values, raw_types, key)
@@ -759,7 +771,7 @@ def compute_diff(db1_result: dict, db2_result: dict, manual_pk: str,
         for idx1, row1 in enumerate(db1_rows):
             pk_values = tuple(row1[db1_cols.index(pk)] if pk in db1_cols else None for pk in pk_columns)
             raw_types = tuple(type(v).__name__ for v in pk_values)
-            key = tuple("__NULL__" if v is None else _to_str(v) for v in pk_values)
+            key = tuple("__NULL__" if v is None else _norm_for_compare(v) for v in pk_values)
             if idx1 < 3:
                 logger.info("DB1 row[%d] PK值=%s 类型=%s key=%s", idx1, pk_values, raw_types, key)
             if key in db2_pk_index and db2_pk_index[key]:
@@ -775,9 +787,9 @@ def compute_diff(db1_result: dict, db2_result: dict, manual_pk: str,
                     v1, v2 = row1[col1_idx], db2_rows[idx2][col2_idx]
                     differs = _cells_differ(v1, v2)
                     if idx1 < 5:
-                        logger.info("  col='%s' v1=%r(type=%s) v2=%r(type=%s) _to_str(v1)=%r _to_str(v2)=%r differs=%s",
+                        logger.info("  col='%s' v1=%r(type=%s) v2=%r(type=%s) _norm_for_compare(v1)=%r _norm_for_compare(v2)=%r differs=%s",
                                    col, v1, type(v1).__name__, v2, type(v2).__name__,
-                                   _to_str(v1), _to_str(v2), differs)
+                                   _norm_for_compare(v1), _norm_for_compare(v2), differs)
                     if differs:
                         diff_cols.append(col)
                 pairs.append({"db1_idx": idx1, "db2_idx": idx2, "diff_cols": diff_cols})
@@ -867,18 +879,18 @@ def compute_diff_3way(db1_result: dict, db2_result: dict, db3_result: dict,
         db2_pk_index = {}
         for idx, row in enumerate(all_rows[1]):
             key = tuple("__NULL__" if row[all_cols[1].index(pk)] is None
-                        else _to_str(row[all_cols[1].index(pk)]) for pk in pk_columns)
+                        else _norm_for_compare(row[all_cols[1].index(pk)]) for pk in pk_columns)
             db2_pk_index.setdefault(key, []).append(idx)
 
         db3_pk_index = {}
         for idx, row in enumerate(all_rows[2]):
             key = tuple("__NULL__" if row[all_cols[2].index(pk)] is None
-                        else _to_str(row[all_cols[2].index(pk)]) for pk in pk_columns)
+                        else _norm_for_compare(row[all_cols[2].index(pk)]) for pk in pk_columns)
             db3_pk_index.setdefault(key, []).append(idx)
 
         for idx1, row1 in enumerate(all_rows[0]):
             key = tuple("__NULL__" if row1[all_cols[0].index(pk)] is None
-                        else _to_str(row1[all_cols[0].index(pk)]) for pk in pk_columns)
+                        else _norm_for_compare(row1[all_cols[0].index(pk)]) for pk in pk_columns)
             idx2 = db2_pk_index[key].pop(0) if key in db2_pk_index and db2_pk_index[key] else -1
             idx3 = db3_pk_index[key].pop(0) if key in db3_pk_index and db3_pk_index[key] else -1
             if idx2 >= 0: matched[1].add(idx2)
@@ -1412,7 +1424,7 @@ def execute_update(cfg: dict, table_name: str, pk_columns: list, pk_values: list
 
     conn = None
     try:
-        conn = create_connection(cfg)
+        conn = create_connection(cfg, readonly=False)
         cursor = conn.cursor()
 
         # 构建 WHERE 子句
