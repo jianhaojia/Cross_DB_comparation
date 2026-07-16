@@ -65,6 +65,7 @@ body { margin:0; padding:0; font-family:var(--font-ui); font-size:13px; color:va
 .compare-tag { display:inline-flex; align-items:center; gap:4px; padding:2px 8px; border-radius:10px; font-size:11px; font-weight:500; }
 .compare-tag.db1 { background:#e8f0fe; color:var(--blue); }
 .compare-tag.db2 { background:#e6f4ea; color:var(--green); }
+.compare-tag.db3 { background:#fef0ff; color:#8e24aa; }
 .compare-tag .remove-tag { cursor:pointer; opacity:0.6; font-size:14px; line-height:1; }
 .compare-tag .remove-tag:hover { opacity:1; }
 
@@ -100,16 +101,19 @@ body { margin:0; padding:0; font-family:var(--font-ui); font-size:13px; color:va
 
 /* 表格 */
 #tab-content { flex:1; overflow:auto; padding:8px; }
-.result-table-wrap { margin-bottom:10px; }
+.result-table-wrap { margin-bottom:10px; border:1px solid var(--border-light); border-radius:var(--radius-sm); }
 .result-table-header { display:flex; align-items:center; justify-content:space-between; padding:4px 8px; font-size:11px; font-weight:600; border-radius:var(--radius-sm) var(--radius-sm) 0 0; }
 .result-table-header.db1 { background:#e8f0fe; color:var(--blue); }
 .result-table-header.db2 { background:#e6f4ea; color:var(--green); }
+.result-table-header.db3 { background:#fef0ff; color:#8e24aa; }
 .filter-input { border:1px solid var(--border); border-radius:3px; padding:2px 8px; font-size:11px; width:140px; outline:none; }
 .filter-input:focus { border-color:var(--blue); }
-.result-table { border-collapse:collapse; font-size:12px; width:100%; table-layout:auto; }
+.result-table { border-collapse:collapse; font-size:12px; width:auto; min-width:100%; table-layout:auto; }
 .result-table th { background:#f5f6f8; font-weight:600; cursor:pointer; user-select:none; padding:6px 10px; border:1px solid var(--border); text-align:left; white-space:nowrap; position:sticky; top:0; z-index:2; }
 .result-table th:hover { background:#e8ecf1; }
-.result-table td { padding:5px 10px; border:1px solid var(--border-light); max-width:320px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; position:relative; }
+.col-resize-handle { position:absolute; right:0; top:0; bottom:0; width:4px; cursor:col-resize; z-index:3; }
+.col-resize-handle:hover { background:var(--blue); }
+.result-table td { padding:5px 10px; border:1px solid var(--border-light); max-width:400px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; position:relative; }
 .result-table td:hover { outline:1px solid var(--blue); outline-offset:-1px; z-index:1; }
 .result-table tr:hover td { background:#f5f7fa; }
 .result-table .cell-diff { background:var(--yellow-cell) !important; font-weight:600; }
@@ -118,6 +122,7 @@ body { margin:0; padding:0; font-family:var(--font-ui); font-size:13px; color:va
 .result-table .row-add { background:var(--green-bg) !important; }
 .result-table .row-del td:first-child::before { content:'−'; color:var(--red); margin-right:4px; }
 .result-table .row-add td:first-child::before { content:'+'; color:var(--green); margin-right:4px; }
+.table-scroll { overflow-x:auto; }
 .sort-asc::after { content:' ▲'; font-size:9px; color:var(--blue); }
 .sort-desc::after { content:' ▼'; font-size:9px; color:var(--blue); }
 .null-value { color:var(--text-aux); font-style:italic; border-bottom:1px dashed #c4c9d2; padding-bottom:1px; }
@@ -145,6 +150,7 @@ body { margin:0; padding:0; font-family:var(--font-ui); font-size:13px; color:va
 .tree-row:hover { background:#f0f2f5; }
 .tree-row.selected-db1 { background:var(--blue-light); border-color:var(--blue); }
 .tree-row.selected-db2 { background:var(--green-bg); border-color:var(--green); }
+.tree-row.selected-db3 { background:#fef0ff; border-color:#8e24aa; }
 .tree-row.active-db { font-weight:600; }
 .tree-arrow { width:16px; height:16px; flex-shrink:0; display:flex; align-items:center; justify-content:center; font-size:10px; color:var(--text-aux); transition:transform 0.15s; }
 .tree-arrow.expanded { transform:rotate(90deg); }
@@ -291,6 +297,7 @@ body { margin:0; padding:0; font-family:var(--font-ui); font-size:13px; color:va
           <span style="font-size:11px;color:var(--text-aux);">对比库：</span>
           <span id="tag-db1" class="compare-tag db1" style="display:none;"><span class="tag-label"></span><span class="remove-tag" onclick="removeCompareDb(1)">×</span></span>
           <span id="tag-db2" class="compare-tag db2" style="display:none;"><span class="tag-label"></span><span class="remove-tag" onclick="removeCompareDb(2)">×</span></span>
+          <span id="tag-db3" class="compare-tag db3" style="display:none;"><span class="tag-label"></span><span class="remove-tag" onclick="removeCompareDb(3)">×</span></span>
           <span id="tag-none" style="font-size:11px;color:var(--text-aux);">点击左侧数据源名称</span>
         </span>
       </div>
@@ -364,7 +371,9 @@ body { margin:0; padding:0; font-family:var(--font-ui); font-size:13px; color:va
   <div id="diff-titlebar" onmousedown="startDiffDrag(event)">
     <h3>字段差异对比 — <span id="diffColName" style="color:var(--blue);"></span></h3>
     <div style="display:flex;align-items:center;gap:8px;">
-      <span id="diffDbLabels" style="font-size:11px;color:var(--text-aux);"></span>
+      <select id="diffLeftSelect" onchange="onDiffSideChange()" style="border:1px solid var(--border);border-radius:3px;padding:2px 6px;font-size:11px;background:#e8f0fe;color:var(--blue);outline:none;"></select>
+      <span style="font-size:13px;color:var(--text-aux);">↔</span>
+      <select id="diffRightSelect" onchange="onDiffSideChange()" style="border:1px solid var(--border);border-radius:3px;padding:2px 6px;font-size:11px;background:#e6f4ea;color:var(--green);outline:none;"></select>
       <button onclick="closeDiffModal()" style="background:none;border:none;font-size:20px;cursor:pointer;color:var(--text-aux);line-height:1;">&times;</button>
     </div>
   </div>
@@ -393,7 +402,7 @@ body { margin:0; padding:0; font-family:var(--font-ui); font-size:13px; color:va
 // ============================================================
 const API = 'http://127.0.0.1:8765';
 let configs = [];
-let compareDb = { db1: null, db2: null };
+let compareDb = { dbs: [] };
 let dsStatus = {};
 let treeState = {};       // { 'ds_xxx': {expanded, databases:{}, loaded} }
 let resultTabs = [];
@@ -476,8 +485,10 @@ function renderTree() {
     const isMysql = c.type === 'mysql';
     const status = dsStatus[c.id] || 'unknown';
     let selClass = '';
-    if (compareDb.db1 && compareDb.db1.id === c.id) selClass = ' selected-db1';
-    else if (compareDb.db2 && compareDb.db2.id === c.id) selClass = ' selected-db2';
+    const selIdx = compareDb.dbs.findIndex(d => d && d.id === c.id);
+    if (selIdx === 0) selClass = ' selected-db1';
+    else if (selIdx === 1) selClass = ' selected-db2';
+    else if (selIdx === 2) selClass = ' selected-db3';
 
     html += '<div class="tree-node">';
     // 数据源行
@@ -584,21 +595,19 @@ function toggleDbNode(dsId, dbName) {
 // ============================================================
 function onTreeClick(e, nodeType, dsId, dbName, tableName) {
   if (nodeType === 'ds') {
-    // 单击数据源 = 加为对比库
+    // 单击数据源 = 加为对比库（最多3个）
     const cfg = configs.find(c => c.id === dsId);
     if (!cfg) return;
-    if (!compareDb.db1) {
-      compareDb.db1 = { id: cfg.id, alias: cfg.alias, type: cfg.type };
-    } else if (!compareDb.db2 && compareDb.db1.id !== cfg.id) {
-      compareDb.db2 = { id: cfg.id, alias: cfg.alias, type: cfg.type };
-    } else if (compareDb.db1.id === cfg.id) {
-      compareDb.db1 = compareDb.db2; compareDb.db2 = null;
-    } else if (compareDb.db2 && compareDb.db2.id === cfg.id) {
-      compareDb.db2 = null;
+    const existingIdx = compareDb.dbs.findIndex(d => d && d.id === cfg.id);
+    if (existingIdx >= 0) {
+      // 已选中则移除
+      compareDb.dbs.splice(existingIdx, 1);
+    } else if (compareDb.dbs.length < 3) {
+      // 添加
+      compareDb.dbs.push({ id: cfg.id, alias: cfg.alias, type: cfg.type });
     } else {
-      // 两个都满了，替换db1
-      compareDb.db1 = { id: cfg.id, alias: cfg.alias, type: cfg.type };
-      compareDb.db2 = null;
+      // 已满3个，替换最后一个
+      compareDb.dbs[2] = { id: cfg.id, alias: cfg.alias, type: cfg.type };
     }
     updateCompareTags();
     renderTree();
@@ -626,34 +635,37 @@ function onTableDblClick(dsId, dbName, tableName) {
   toast('已生成查询: '+sql, 'success');
   // 同时自动设为对比库（如果还没选）
   const cfg = configs.find(c => c.id === dsId);
-  if (cfg && !compareDb.db1) {
-    compareDb.db1 = { id: cfg.id, alias: cfg.alias, type: cfg.type };
-    updateCompareTags(); renderTree();
-  } else if (cfg && !compareDb.db2 && compareDb.db1.id !== cfg.id) {
-    compareDb.db2 = { id: cfg.id, alias: cfg.alias, type: cfg.type };
+  if (cfg && compareDb.dbs.length < 3 && !compareDb.dbs.find(d => d && d.id === cfg.id)) {
+    compareDb.dbs.push({ id: cfg.id, alias: cfg.alias, type: cfg.type });
     updateCompareTags(); renderTree();
   }
 }
 
 function removeCompareDb(n) {
-  if (n === 1) { compareDb.db1 = compareDb.db2; compareDb.db2 = null; }
-  else { compareDb.db2 = null; }
+  compareDb.dbs.splice(n - 1, 1);
   updateCompareTags();
   renderTree();
 }
 
 function clearCompareSelection() {
-  compareDb.db1 = null; compareDb.db2 = null;
+  compareDb.dbs = [];
   updateCompareTags(); renderTree();
 }
 
 function updateCompareTags() {
-  const tag1 = document.getElementById('tag-db1'), tag2 = document.getElementById('tag-db2'), tagNone = document.getElementById('tag-none');
-  if (compareDb.db1) { tag1.style.display='inline-flex'; tag1.querySelector('.tag-label').textContent='① '+compareDb.db1.alias; }
-  else { tag1.style.display='none'; }
-  if (compareDb.db2) { tag2.style.display='inline-flex'; tag2.querySelector('.tag-label').textContent='② '+compareDb.db2.alias; }
-  else { tag2.style.display='none'; }
-  tagNone.style.display = (compareDb.db1 || compareDb.db2) ? 'none' : 'inline';
+  const tag1 = document.getElementById('tag-db1'), tag2 = document.getElementById('tag-db2'),
+        tag3 = document.getElementById('tag-db3'), tagNone = document.getElementById('tag-none');
+  const labels = ['① ', '② ', '③ '];
+  const tags = [tag1, tag2, tag3];
+  for (let i = 0; i < 3; i++) {
+    if (compareDb.dbs[i]) {
+      tags[i].style.display = 'inline-flex';
+      tags[i].querySelector('.tag-label').textContent = labels[i] + compareDb.dbs[i].alias;
+    } else {
+      tags[i].style.display = 'none';
+    }
+  }
+  tagNone.style.display = compareDb.dbs.length > 0 ? 'none' : 'inline';
 }
 
 // ============================================================
@@ -771,8 +783,8 @@ async function deleteConfig(id) {
   const res=await api('/api/config/del',{id});
   if (res.code===0){
     toast('删除成功','success');
-    if (compareDb.db1&&compareDb.db1.id===id) removeCompareDb(1);
-    if (compareDb.db2&&compareDb.db2.id===id) removeCompareDb(2);
+    const rmIdx = compareDb.dbs.findIndex(d => d && d.id === id);
+    if (rmIdx >= 0) removeCompareDb(rmIdx + 1);
     delete treeState['ds_'+id];
     await loadConfigs();
   } else {toast(res.message,'error');}
@@ -883,11 +895,13 @@ async function clearHistory() {
 // 执行查询
 // ============================================================
 async function executeQuery(selectedOnly) {
-  if (!compareDb.db1) { toast('请先在左侧点击选择一个数据源','warning'); return; }
+  if (compareDb.dbs.length === 0) { toast('请先在左侧点击选择一个数据源','warning'); return; }
   const sql = selectedOnly ? getSelectedOrAllSQL() : sqlInput.value.trim();
   if (!sql) { toast('请输入SQL语句','warning'); return; }
   const pk = document.getElementById('pkInput').value.trim();
-  const body = { sql:sql, db1_id:compareDb.db1.id, db2_id:compareDb.db2?compareDb.db2.id:'', pk_column:pk };
+  const body = { sql:sql, db1_id:compareDb.dbs[0]?compareDb.dbs[0].id:'',
+    db2_id:compareDb.dbs[1]?compareDb.dbs[1].id:'',
+    db3_id:compareDb.dbs[2]?compareDb.dbs[2].id:'', pk_column:pk };
   showLoading();
   const res = await api('/api/sql/query', body);
   hideLoading();
@@ -902,7 +916,7 @@ async function executeQuery(selectedOnly) {
     const tab = resultTabs[activeTabIdx];
     tab.sql = sql; tab.pk = pk;
     tab.results = (data.results||[])[0] || null;
-    tab.db1Alias = data.db1_alias; tab.db2Alias = data.db2_alias;
+    tab.db1Alias = data.db1_alias; tab.db2Alias = data.db2_alias; tab.db3Alias = data.db3_alias || '';
     tab.singleMode = data.single_mode;
     tab.dirty = false;
     if (tab._id) api('/api/tabs/update', { id: tab._id, sql: sql });
@@ -936,8 +950,15 @@ function renderTabs() {
 function countDiffs(sr) {
   if (!sr||!sr.diff||!sr.diff.pairs) return 0;
   let n=0;
-  for (const p of sr.diff.pairs) n+=p.diff_cols.length;
-  n+=(sr.diff.db1_only||[]).length+(sr.diff.db2_only||[]).length;
+  if (sr.diff.three_way) {
+    for (const p of sr.diff.pairs) {
+      for (const k of Object.keys(p.diff_cols||{})) n += p.diff_cols[k].length;
+    }
+    if (sr.diff.only_rows) n += sr.diff.only_rows.reduce(function(a,r){return a+r.length;},0);
+  } else {
+    for (var j=0;j<sr.diff.pairs.length;j++) n += (sr.diff.pairs[j].diff_cols||[]).length;
+    n += (sr.diff.db1_only||[]).length + (sr.diff.db2_only||[]).length;
+  }
   return n;
 }
 async function loadTabs() {
@@ -1126,73 +1147,118 @@ function renderTabContent() {
   }
   if (sr.error){container.innerHTML='<div style="padding:20px;color:var(--red);text-align:center;">❌ '+esc(sr.error)+'</div>';return;}
   let html='';
-  if ((sr.db1&&sr.db1.has_more)||(sr.db2&&sr.db2.has_more)) html+='<div style="padding:4px 8px;background:#fef7e0;color:#7c6800;font-size:11px;border-radius:4px;margin-bottom:8px;">⚠ 结果已截断（仅显示前20行），可分页查看</div>';
-  // result header
+  if ((sr.db1&&sr.db1.has_more)||(sr.db2&&sr.db2.has_more)||(sr.db3&&sr.db3.has_more)) html+='<div style="padding:4px 8px;background:#fef7e0;color:#7c6800;font-size:11px;border-radius:4px;margin-bottom:8px;">⚠ 结果已截断（仅显示前20行）</div>';
   let hdrParts = [];
   if (sr.db1) hdrParts.push('<b>'+esc(tab.db1Alias||'库A')+'</b>: '+(sr.db1.total_rows||sr.db1.rows.length)+' 行');
   if (sr.db2&&!tab.singleMode) hdrParts.push('<b>'+esc(tab.db2Alias||'库B')+'</b>: '+(sr.db2.total_rows||sr.db2.rows.length)+' 行');
-  if (sr.diff&&sr.diff.pairs){
-    let dc=0; for(const p of sr.diff.pairs)dc+=p.diff_cols.length;
+  if (sr.db3&&!tab.singleMode) hdrParts.push('<b>'+esc(tab.db3Alias||'库C')+'</b>: '+(sr.db3.total_rows||sr.db3.rows.length)+' 行');
+  if (sr.diff){
+    let dc = 0;
+    if (sr.diff.three_way) {
+      for (const p of (sr.diff.pairs||[])) {
+        for (const k of Object.keys(p.diff_cols||{})) dc += p.diff_cols[k].length;
+      }
+      if (sr.diff.only_rows) dc += sr.diff.only_rows.reduce((a,r)=>a+r.length,0);
+    } else {
+      for (const p of (sr.diff.pairs||[])) dc += (p.diff_cols||[]).length;
+      dc += (sr.diff.db1_only||[]).length + (sr.diff.db2_only||[]).length;
+    }
     hdrParts.push('差异: <span style="color:var(--red);">'+dc+'</span> 处');
   }
-  // DEBUG: 打印diff数据
-  if(sr.diff){
-    console.group('%c[SQL Diff Debug] diff数据','color:#e67e22;font-weight:bold');
-    console.log('table_name:',sr.diff.table_name);
-    console.log('pk_columns:',sr.diff.pk_columns);
-    console.log('pairs 数量:',(sr.diff.pairs||[]).length);
-    if(sr.diff.pairs) sr.diff.pairs.forEach((p,i)=>{
-      console.log('  pair['+i+'] db1_idx='+p.db1_idx+' db2_idx='+p.db2_idx+' diff_cols:',p.diff_cols);
-    });
-    console.log('db1_only:',sr.diff.db1_only);
-    console.log('db2_only:',sr.diff.db2_only);
-    console.log('DB1 columns:',sr.db1?sr.db1.columns:'(无)');
-    console.log('DB2 columns:',sr.db2?sr.db2.columns:'(无)');
-    console.groupEnd();
-  }
   if (hdrParts.length) { header.innerHTML = hdrParts.join(' &nbsp;|&nbsp; '); header.style.display = 'flex'; }
-  if (sr.db1){
-    html+='<div class="result-table-wrap"><div class="result-table-header db1"><span>📊 '+esc(tab.db1Alias||'数据库1')+' — 共 '+(sr.db1.total_rows||sr.db1.rows.length)+' 行</span><input class="filter-input" placeholder="筛选..." oninput="applyFilter(\'db1\',this.value)" /></div>';
-    html+=renderSingleTable(sr.db1,'db1',tab,sr.diff)+'</div>';
+
+  // 确定要展示的DB列表
+  const dbSides = [];
+  if (sr.db1) dbSides.push({side:'db1', result:sr.db1, alias:tab.db1Alias||'数据库1'});
+  if (sr.db2&&!tab.singleMode) dbSides.push({side:'db2', result:sr.db2, alias:tab.db2Alias||'数据库2'});
+  if (sr.db3&&!tab.singleMode) dbSides.push({side:'db3', result:sr.db3, alias:tab.db3Alias||'数据库3'});
+
+  for (const ds of dbSides) {
+    html += '<div class="result-table-wrap"><div class="result-table-header '+ds.side+'"><span>📊 '+esc(ds.alias)+' — 共 '+(ds.result.total_rows||ds.result.rows.length)+' 行</span><input class="filter-input" placeholder="筛选..." oninput="applyFilter(\''+ds.side+'\',this.value)" /></div>';
+    html += '<div class="table-scroll" id="scroll-'+ds.side+'" data-db="'+ds.side+'">';
+    html += renderSingleTable(ds.result, ds.side, tab, sr.diff);
+    html += '</div></div>';
   }
-  if (sr.db2&&!tab.singleMode){
-    html+='<div class="result-table-wrap"><div class="result-table-header db2"><span>📊 '+esc(tab.db2Alias||'数据库2')+' — 共 '+(sr.db2.total_rows||sr.db2.rows.length)+' 行</span><input class="filter-input" placeholder="筛选..." oninput="applyFilter(\'db2\',this.value)" /></div>';
-    html+=renderSingleTable(sr.db2,'db2',tab,sr.diff)+'</div>';
-  }
+
   const tr=sr.db1?sr.db1.rows.length:0;
   if (tr>0){
     const ps=20,mp=Math.max(1,Math.ceil(tr/ps)),cur=tab.page||0;
     html+='<div class="pagination"><span>共 '+tr+' 行 | 每页'+ps+'条</span><button '+(cur<=0?'disabled':'')+' onclick="changePage('+(cur-1)+')">←</button><span>第 <input value="'+(cur+1)+'" onchange="gotoPage(this.value,'+mp+')" /> / '+mp+' 页</span><button '+(cur>=mp-1?'disabled':'')+' onclick="changePage('+(cur+1)+')">→</button></div>';
   }
   container.innerHTML=html;
+  // 安装滚动同步
+  installScrollSync();
+  // 安装列宽拖拽
+  installColResize();
 }
 
 function renderSingleTable(dbResult,dbSide,tab,diffData){
   const cols=dbResult.columns||[],allRows=dbResult.rows||[],page=tab.page||0,ps=20,sr=page*ps;
-  // 每行附带原始索引，避免 indexOf 在重复行时返回错误索引导致误标黄色
   let indexed=allRows.map((r,i)=>({row:r,idx:i}));
   const ft=(tab.filter&&tab.filter[dbSide])?tab.filter[dbSide].toLowerCase():'';
   if(ft)indexed=indexed.filter(({row:r})=>r.some(c=>c!==null&&c!==undefined&&String(c).toLowerCase().indexOf(ft)>=0));
   const disp=indexed.slice(sr,sr+ps);
   if(!cols.length)return'<div style="text-align:center;color:var(--text-aux);padding:12px;font-size:12px;">(空结果集)</div>';
-  const dm={},us={};
-  if(diffData&&diffData.pairs){for(const p of diffData.pairs){const ri=dbSide==='db1'?p.db1_idx:p.db2_idx;for(const cn of p.diff_cols)dm[ri+':'+cn]=true;}
-    const um=dbSide==='db1'?(diffData.db1_only||[]):(diffData.db2_only||[]);for(const i of um)us[i]=true;}
+
+  const dm={}, us={};
+  const sideNum = {db1:1, db2:2, db3:3}[dbSide] || 1;
+
+  console.log('renderSingleTable dbSide='+dbSide+' diffData.three_way='+(diffData&&diffData.three_way)+' pairs='+(diffData&&diffData.pairs?diffData.pairs.length:0));
+
+  if (diffData && diffData.pairs) {
+    if (diffData.three_way) {
+      for (var pi=0; pi<diffData.pairs.length; pi++) {
+        var p=diffData.pairs[pi];
+        var ri;
+        if (sideNum === 1) ri = p.idx1;
+        else if (sideNum === 2) ri = p.idx2;
+        else ri = p.idx3;
+        if (ri == null || ri < 0) continue;
+        var dc = p.diff_cols[sideNum] || [];
+        for (var ci2=0; ci2<dc.length; ci2++) dm[ri+':'+dc[ci2]] = true;
+      }
+      if (diffData.only_rows && diffData.only_rows[sideNum - 1]) {
+        for (var ui=0; ui<diffData.only_rows[sideNum - 1].length; ui++) us[diffData.only_rows[sideNum - 1][ui]] = true;
+      }
+    } else {
+      for (var pi=0; pi<diffData.pairs.length; pi++) {
+        var p=diffData.pairs[pi];
+        var ri = sideNum === 1 ? p.db1_idx : p.db2_idx;
+        if (ri == null || ri < 0) continue;
+        var dcs = p.diff_cols || [];
+        for (var ci2=0; ci2<dcs.length; ci2++) dm[ri+':'+dcs[ci2]] = true;
+      }
+      var um = sideNum === 1 ? (diffData.db1_only||[]) : (diffData.db2_only||[]);
+      for (var ui=0; ui<um.length; ui++) us[um[ui]] = true;
+    }
+  }
+  console.log('dm keys: '+Object.keys(dm).length+' us keys: '+Object.keys(us).length);
+
   const sk=tab.sort&&tab.sort[dbSide];let sorted=disp.slice();
   if(sk&&sk.col<cols.length){sorted.sort((a,b)=>{const va=a.row[sk.col],vb=b.row[sk.col];if(va===null&&vb===null)return 0;if(va===null)return 1;if(vb===null)return-1;if(typeof va==='number'&&typeof vb==='number')return va-vb;return String(va).localeCompare(String(vb),'zh-CN');});if(sk.dir==='desc')sorted.reverse();}
   const hasEdit = diffData && diffData.pk_columns && diffData.pk_columns.length > 0 && diffData.table_name;
-  let h='<div style="overflow-x:auto;max-height:400px;"><table class="result-table"><thead><tr>';
-  for(let ci=0;ci<cols.length;ci++){let sc='';if(sk&&sk.col===ci)sc=sk.dir==='asc'?'sort-asc':'sort-desc';h+='<th class="'+sc+'" onclick="toggleTableSort(\''+dbSide+'\','+ci+')" ondblclick="showHeaderDiffModal('+ci+')" title="单击排序 | 双击对比列名">'+esc(cols[ci])+'</th>';}
+  let h='<table class="result-table" id="table-'+dbSide+'"><thead><tr>';
+  for(let ci=0;ci<cols.length;ci++){
+    let sc='';if(sk&&sk.col===ci)sc=sk.dir==='asc'?'sort-asc':'sort-desc';
+    h+='<th class="'+sc+'" style="position:relative;" onclick="toggleTableSort(\''+dbSide+'\','+ci+')" ondblclick="showHeaderDiffModal(\''+dbSide+'\','+ci+')" title="单击排序 | 双击对比列名">'+esc(cols[ci])+'<div class="col-resize-handle" data-table="'+dbSide+'" data-col="'+ci+'"></div></th>';
+  }
   h+='</tr></thead><tbody>';
-  for(let ri=0;ri<sorted.length;ri++){const oi=sorted[ri].idx,row=sorted[ri].row,iu=us[oi];let rc='';if(iu)rc=dbSide==='db1'?'row-del':'row-add';h+='<tr class="'+rc+'">';
-    for(let ci=0;ci<cols.length;ci++){const isd=dm[oi+':'+cols[ci]],v=row[ci];
+  for(let ri=0;ri<sorted.length;ri++){
+    const oi=sorted[ri].idx, row=sorted[ri].row, iu=us[oi];
+    let rc='';if(iu)rc=sideNum===1?'row-del':'row-add';
+    h+='<tr class="'+rc+'">';
+    for(let ci=0;ci<cols.length;ci++){
+      const isd=dm[oi+':'+cols[ci]], v=row[ci];
       h+='<td class="'+(isd?'cell-diff':'')+'" id="cell-'+dbSide+'-'+oi+'-'+ci+'" ondblclick="showCellDiffModal('+oi+','+ci+',\''+dbSide+'\')">';
       h+='<span class="cell-val">'+(v===null||v===undefined?'<span class="null-value">&lt;null&gt;</span>':esc(String(v)))+'</span>';
       h+='<button class="cell-copy" onclick="event.stopPropagation();copyCell('+oi+','+ci+',\''+dbSide+'\')" title="复制">📋</button>';
       if(hasEdit) h+='<button class="cell-edit-icon" onclick="event.stopPropagation();startCellEdit(\''+dbSide+'\','+oi+','+ci+')" title="编辑">✎</button>';
-      h+='</td>';}
-    h+='</tr>';}
-  h+='</tbody></table></div>';return h;
+      h+='</td>';
+    }
+    h+='</tr>';
+  }
+  h+='</tbody></table>';
+  return h;
 }
 
 function applyFilter(dbSide,text){if(activeTabIdx<0)return;const tab=resultTabs[activeTabIdx];if(!tab.filter)tab.filter={};tab.filter[dbSide]=text;tab.page=0;renderTabContent();}
@@ -1200,7 +1266,11 @@ function toggleTableSort(dbSide,ci){if(activeTabIdx<0)return;const tab=resultTab
 function changePage(np){if(activeTabIdx<0)return;resultTabs[activeTabIdx].page=Math.max(0,np);renderTabContent();}
 function gotoPage(v,mp){const n=parseInt(v);if(isNaN(n)||n<1)return;changePage(Math.min(n-1,mp-1));}
 
-function copyCell(ri,ci,dbSide){if(activeTabIdx<0)return;const tab=resultTabs[activeTabIdx],sr=tab.results,dr=dbSide==='db1'?sr.db1:sr.db2;if(!dr||!dr.rows[ri])return;const v=dr.rows[ri][ci],t=v===null||v===undefined?'NULL':String(v);copyText(t);toast('已复制: '+(t.length>30?t.substring(0,30)+'...':t),'success');}
+function getDbResult(dbSide) {
+  if(activeTabIdx<0)return null;const sr=resultTabs[activeTabIdx].results;
+  if(dbSide==='db1')return sr.db1;if(dbSide==='db2')return sr.db2;return sr.db3;
+}
+function copyCell(ri,ci,dbSide){if(activeTabIdx<0)return;const dr=getDbResult(dbSide);if(!dr||!dr.rows[ri])return;const v=dr.rows[ri][ci],t=v===null||v===undefined?'NULL':String(v);copyText(t);toast('已复制: '+(t.length>30?t.substring(0,30)+'...':t),'success');}
 // ============================================================
 // 行内编辑
 // ============================================================
@@ -1211,7 +1281,7 @@ function startCellEdit(dbSide, rowIdx, colIdx) {
   const td = document.getElementById('cell-'+dbSide+'-'+rowIdx+'-'+colIdx);
   if (!td) return;
   const tab = resultTabs[activeTabIdx], sr = tab.results;
-  const dbResult = dbSide === 'db1' ? sr.db1 : sr.db2;
+  const dbResult = getDbResult(dbSide);
   if (!dbResult) return;
   const oldVal = dbResult.rows[rowIdx] ? dbResult.rows[rowIdx][colIdx] : null;
   const oldText = oldVal === null || oldVal === undefined ? '' : String(oldVal);
@@ -1291,7 +1361,8 @@ function submitCellEdit() {
   }
 
   // 确定cfg_id
-  const cfgId = dbSide === 'db1' ? (compareDb.db1 ? compareDb.db1.id : '') : (compareDb.db2 ? compareDb.db2.id : '');
+  const sideIdx = dbSide === 'db1' ? 0 : (dbSide === 'db2' ? 1 : 2);
+  const cfgId = compareDb.dbs[sideIdx] ? compareDb.dbs[sideIdx].id : '';
   const dbAlias = dbSide === 'db1' ? (tab.db1Alias||'库A') : (tab.db2Alias||'库B');
 
   // 检查值是否实际变化
@@ -1360,8 +1431,9 @@ async function executeCurrentQuery() {
   const pk = document.getElementById('pkInput').value.trim();
   const body = {
     sql: tab.sql,
-    db1_id: compareDb.db1 ? compareDb.db1.id : '',
-    db2_id: compareDb.db2 ? compareDb.db2.id : '',
+    db1_id: compareDb.dbs[0] ? compareDb.dbs[0].id : '',
+    db2_id: compareDb.dbs[1] ? compareDb.dbs[1].id : '',
+    db3_id: compareDb.dbs[2] ? compareDb.dbs[2].id : '',
     pk_column: pk
   };
   const res = await api('/api/sql/query', body);
@@ -1386,32 +1458,126 @@ function copyText(t){if(navigator.clipboard){navigator.clipboard.writeText(t);re
 // ============================================================
 // Diff弹窗（字符级diff、拖拽、磁吸——同上版逻辑）
 // ============================================================
+var diffCtx = null;
+
 function showCellDiffModal(ri,ci,dbSide){
+  try {
   if(activeTabIdx<0)return;const tab=resultTabs[activeTabIdx],sr=tab.results;
   if(!sr.db1||!sr.db2){toast('单库模式下无差异对比','warning');return;}
-  const cn=(sr.db1.columns[ci]||'');let v1=null,v2=null;
-  if(dbSide==='db1'){v1=sr.db1.rows[ri]?sr.db1.rows[ri][ci]:null;if(sr.diff&&sr.diff.pairs){const p=sr.diff.pairs.find(p=>p.db1_idx===ri);if(p){const c2=sr.db2.columns.indexOf(cn);if(c2>=0&&sr.db2.rows[p.db2_idx])v2=sr.db2.rows[p.db2_idx][c2];}}}
-  else{v2=sr.db2.rows[ri]?sr.db2.rows[ri][ci]:null;if(sr.diff&&sr.diff.pairs){const p=sr.diff.pairs.find(p=>p.db2_idx===ri);if(p){const c1=sr.db1.columns.indexOf(cn);if(c1>=0&&sr.db1.rows[p.db1_idx])v1=sr.db1.rows[p.db1_idx][c1];}}}
-  openDiffModal(cn, v1, v2, tab.db1Alias||'库A', tab.db2Alias||'库B');
+  const dbResult = getDbResult(dbSide);
+  const cn = dbResult&&dbResult.columns[ci] ? dbResult.columns[ci] : '';
+
+  const dbOpts = [];
+  if(sr.db1) dbOpts.push({side:'db1',alias:tab.db1Alias||'库A',rows:sr.db1.rows,cols:sr.db1.columns});
+  if(sr.db2) dbOpts.push({side:'db2',alias:tab.db2Alias||'库B',rows:sr.db2.rows,cols:sr.db2.columns});
+  if(sr.db3) dbOpts.push({side:'db3',alias:tab.db3Alias||'库C',rows:sr.db3.rows,cols:sr.db3.columns});
+
+  const rowMap = {};
+  const threeWay = sr.diff && sr.diff.three_way;
+  if(sr.diff && sr.diff.pairs && sr.diff.pairs.length > 0){
+    if(threeWay){
+      const p = sr.diff.pairs.find(function(pp){return pp.idx1===ri || pp.idx2===ri || pp.idx3===ri;});
+      if(p){ rowMap.db1=p.idx1; rowMap.db2=p.idx2; rowMap.db3=p.idx3; }
+    } else {
+      let p;
+      if(dbSide==='db1') p = sr.diff.pairs.find(function(pp){return pp.db1_idx===ri;});
+      else p = sr.diff.pairs.find(function(pp){return pp.db2_idx===ri;});
+      if(p){ rowMap.db1=p.db1_idx; rowMap.db2=p.db2_idx; }
+    }
+  }
+  // fallback: fill missing sides with same row index
+  for(var k=0;k<dbOpts.length;k++){
+    var s=dbOpts[k].side;
+    if(!(s in rowMap) || rowMap[s] < 0) rowMap[s]=ri;
+  }
+
+  diffCtx = {cn:cn, dbOpts:dbOpts, rowMap:rowMap};
+
+  var leftSide = dbSide, rightSide = dbSide==='db1' ? (dbOpts.length>1?'db2':'db1') : 'db1';
+
+  var lSel=document.getElementById('diffLeftSelect'), rSel=document.getElementById('diffRightSelect');
+  var optHtml='';
+  for(var m=0;m<dbOpts.length;m++) optHtml+='<option value="'+dbOpts[m].side+'">'+esc(dbOpts[m].alias)+'</option>';
+  lSel.innerHTML=optHtml; rSel.innerHTML=optHtml;
+  lSel.value=leftSide; rSel.value=rightSide;
+  lSel.onchange = onDiffSideChange;
+  rSel.onchange = onDiffSideChange;
+
+  diffRefresh();
+  document.getElementById('diff-overlay').style.display='block';
+  document.getElementById('diff-window').style.display='flex';
+  document.getElementById('diff-window').style.top='8%';document.getElementById('diff-window').style.left='7.5%';
+  } catch(e){ console.error('showCellDiffModal error:',e); toast('diff出错: '+e.message,'error'); }
 }
-function showHeaderDiffModal(ci){
+
+function onDiffSideChange(){
+  diffRefresh();
+}
+
+function diffRefresh(){
+  var ctx=diffCtx; if(!ctx)return;
+  var lSide=document.getElementById('diffLeftSelect').value;
+  var rSide=document.getElementById('diffRightSelect').value;
+  var lOpt=null, rOpt=null;
+  for(var i=0;i<ctx.dbOpts.length;i++){ if(ctx.dbOpts[i].side===lSide) lOpt=ctx.dbOpts[i]; if(ctx.dbOpts[i].side===rSide) rOpt=ctx.dbOpts[i]; }
+
+  var v1=null, v2=null;
+  if(lOpt && ctx.rowMap[lSide] != null && ctx.rowMap[lSide] >= 0){
+    var cIdx=lOpt.cols.indexOf(ctx.cn);
+    if(cIdx>=0 && lOpt.rows[ctx.rowMap[lSide]] !== undefined) v1=lOpt.rows[ctx.rowMap[lSide]][cIdx];
+  }
+  if(rOpt && ctx.rowMap[rSide] != null && ctx.rowMap[rSide] >= 0){
+    var cIdx=rOpt.cols.indexOf(ctx.cn);
+    if(cIdx>=0 && rOpt.rows[ctx.rowMap[rSide]] !== undefined) v2=rOpt.rows[ctx.rowMap[rSide]][cIdx];
+  }
+
+  document.getElementById('diffColName').textContent=ctx.cn;
+  var t1=v1===null||v1===undefined?'':String(v1);
+  var t2=v2===null||v2===undefined?'':String(v2);
+  diffDataCache={text1:t1, text2:t2, label1:lOpt?lOpt.alias:'', label2:rOpt?rOpt.alias:''};
+  renderCharLevelDiff(diffDataCache);
+}
+
+function openDiffContent(title, v1, v2, l1, l2){
+  var t1=v1===null||v1===undefined?'':String(v1), t2=v2===null||v2===undefined?'':String(v2);
+  diffDataCache={text1:t1, text2:t2, label1:l1, label2:l2};
+  renderCharLevelDiff(diffDataCache);
+}
+
+function showHeaderDiffModal(dbSide, ci){
   if(activeTabIdx<0)return;const tab=resultTabs[activeTabIdx],sr=tab.results;
   if(!sr.db1||!sr.db2)return;
-  openDiffModal('列名对比', sr.db1.columns[ci]||'', sr.db2.columns[ci]||'', tab.db1Alias||'库A', tab.db2Alias||'库B');
+  // 找到另一个有数据的DB来做对比
+  let otherDb = sr.db2;
+  let otherAlias = tab.db2Alias||'库B';
+  let otherCi = ci;
+  if (sr.db3 && sr.db3.columns.length > ci) { otherDb = sr.db3; otherAlias = tab.db3Alias||'库C'; }
+  if (otherDb.columns.length > ci) otherCi = ci;
+  openDiffModal('列名对比', sr.db1.columns[ci]||'', otherDb.columns[otherCi]||'', tab.db1Alias||'库A', otherAlias);
 }
 function openDiffModal(title, v1, v2, l1, l2){
+  var tab = resultTabs[activeTabIdx], sr = tab?tab.results:null;
+  var dbOpts = [];
+  if(sr&&sr.db1) dbOpts.push({side:'db1',alias:tab.db1Alias||'库A',rows:sr.db1.rows,cols:sr.db1.columns});
+  if(sr&&sr.db2) dbOpts.push({side:'db2',alias:tab.db2Alias||'库B',rows:sr.db2.rows,cols:sr.db2.columns});
+  if(sr&&sr.db3) dbOpts.push({side:'db3',alias:tab.db3Alias||'库C',rows:sr.db3.rows,cols:sr.db3.columns});
+  diffCtx = {cn:title, dbOpts:dbOpts, rowMap:{db1:0,db2:0,db3:0}};
+  var lSel=document.getElementById('diffLeftSelect'), rSel=document.getElementById('diffRightSelect');
+  var optHtml='';
+  for(var i=0;i<dbOpts.length;i++) optHtml+='<option value="'+dbOpts[i].side+'">'+esc(dbOpts[i].alias)+'</option>';
+  lSel.innerHTML=optHtml; rSel.innerHTML=optHtml;
+  lSel.value='db1'; rSel.value=dbOpts.length>1?'db2':'db1';
+  lSel.onchange = onDiffSideChange;
+  rSel.onchange = onDiffSideChange;
   document.getElementById('diffColName').textContent=title;
-  document.getElementById('diffDbLabels').textContent=l1+' ↔ '+l2;
-  const t1=v1===null||v1===undefined?'':String(v1),t2=v2===null||v2===undefined?'':String(v2);
-  diffDataCache={text1:t1,text2:t2,label1:l1,label2:l2};
-  renderCharLevelDiff(diffDataCache);
+  openDiffContent(title, v1, v2, l1, l2);
   document.getElementById('diff-overlay').style.display='block';
   document.getElementById('diff-window').style.display='flex';
   document.getElementById('diff-window').style.top='8%';document.getElementById('diff-window').style.left='7.5%';
 }
 function renderCharLevelDiff(d){
-  const{t1,t2}=d.text1?{t1:d.text1,t2:d.text2}:{t1:'',t2:''}; // already strings above
-  const _t1=d.text1, _t2=d.text2;
+  const _t1 = d.text1 != null ? d.text1 : '';
+  const _t2 = d.text2 != null ? d.text2 : '';
   const ld=Diff.diffLines(_t1,_t2);
   let ll=[],rl=[],ln1=1,ln2=1;
   for(const p of ld){
@@ -1443,7 +1609,7 @@ function copyDiffSide(s){if(!diffDataCache)return;copyText(s==='left'?diffDataCa
 function copyDiffUnified(){if(!diffDataCache)return;const d=diffDataCache;const ud=Diff.diffLines(d.text1,d.text2);const l1=d.text1.split('\n'),l2=d.text2.split('\n');let u='--- '+(d.label1||'a')+'\n+++ '+(d.label2||'b')+'\n@@ -1,'+Math.max(l1.length,1)+' +1,'+Math.max(l2.length,1)+' @@\n';for(const p of ud){const pl=p.value.split('\n');if(pl[pl.length-1]==='')pl.pop();for(const line of pl){if(p.added)u+='+'+line+'\n';else if(p.removed)u+='-'+line+'\n';else u+=' '+line+'\n';}}copyText(u);toast('已复制Diff文本','success');}
 
 // Diff拖拽
-function startDiffDrag(e){if(e.target.tagName==='BUTTON')return;e.preventDefault();diffWinState.dragging=true;const w=document.getElementById('diff-window'),r=w.getBoundingClientRect();diffWinState.offsetX=e.clientX-r.left;diffWinState.offsetY=e.clientY-r.top;document.addEventListener('mousemove',onDiffDrag);document.addEventListener('mouseup',stopDiffDrag);}
+function startDiffDrag(e){if(e.target.tagName==='BUTTON'||e.target.tagName==='SELECT')return;e.preventDefault();diffWinState.dragging=true;const w=document.getElementById('diff-window'),r=w.getBoundingClientRect();diffWinState.offsetX=e.clientX-r.left;diffWinState.offsetY=e.clientY-r.top;document.addEventListener('mousemove',onDiffDrag);document.addEventListener('mouseup',stopDiffDrag);}
 function onDiffDrag(e){if(!diffWinState.dragging)return;const w=document.getElementById('diff-window');w.style.top=Math.max(0,e.clientY-diffWinState.offsetY)+'px';w.style.left=Math.max(0,e.clientX-diffWinState.offsetX)+'px';w.style.right='auto';w.style.bottom='auto';}
 function stopDiffDrag(){diffWinState.dragging=false;document.removeEventListener('mousemove',onDiffDrag);document.removeEventListener('mouseup',stopDiffDrag);}
 function startDiffGutterDrag(e){e.preventDefault();diffGutterState.dragging=true;document.addEventListener('mousemove',onDiffGutterDrag);document.addEventListener('mouseup',stopDiffGutterDrag);}
@@ -1451,8 +1617,67 @@ function onDiffGutterDrag(e){if(!diffGutterState.dragging)return;const b=documen
 function stopDiffGutterDrag(){diffGutterState.dragging=false;document.removeEventListener('mousemove',onDiffGutterDrag);document.removeEventListener('mouseup',stopDiffGutterDrag);}
 
 // ============================================================
-// 侧边栏 & 分割线拖拽
+// 滚动同步
 // ============================================================
+function installScrollSync() {
+  const scrollWrappers = document.querySelectorAll('.table-scroll');
+  let syncing = false;
+  scrollWrappers.forEach(function(w) {
+    w.onscroll = null;
+    w.addEventListener('scroll', function() {
+      if (syncing) return;
+      syncing = true;
+      const sl = w.scrollLeft;
+      scrollWrappers.forEach(function(ow) {
+        if (ow !== w && ow.scrollLeft !== sl) ow.scrollLeft = sl;
+      });
+      syncing = false;
+    });
+  });
+}
+
+// ============================================================
+// 列宽拖拽
+// ============================================================
+function installColResize() {
+  const handles = document.querySelectorAll('.col-resize-handle');
+  handles.forEach(function(handle) {
+    handle.onmousedown = function(e) {
+      e.preventDefault();
+      e.stopPropagation();
+      const th = handle.parentElement;
+      const table = th.closest('table');
+      const colIdx = parseInt(handle.getAttribute('data-col'));
+      const startX = e.clientX;
+      const startW = th.offsetWidth;
+
+      function onMouseMove(ev) {
+        const diff = ev.clientX - startX;
+        const newW = Math.max(40, startW + diff);
+        th.style.width = newW + 'px';
+        th.style.minWidth = newW + 'px';
+        // 同步所有表格对应列的宽度
+        const dbSide = handle.getAttribute('data-table');
+        const allTables = document.querySelectorAll('.result-table');
+        allTables.forEach(function(t) {
+          const ths = t.querySelectorAll('th');
+          if (ths[colIdx] && ths[colIdx] !== th) {
+            ths[colIdx].style.width = newW + 'px';
+            ths[colIdx].style.minWidth = newW + 'px';
+          }
+        });
+      }
+
+      function onMouseUp() {
+        document.removeEventListener('mousemove', onMouseMove);
+        document.removeEventListener('mouseup', onMouseUp);
+      }
+
+      document.addEventListener('mousemove', onMouseMove);
+      document.addEventListener('mouseup', onMouseUp);
+    };
+  });
+}
 function startSidebarResize(e){e.preventDefault();sidebarResizeState.dragging=true;document.addEventListener('mousemove',onSidebarResize);document.addEventListener('mouseup',stopSidebarResize);}
 function onSidebarResize(e){if(!sidebarResizeState.dragging)return;document.getElementById('sidebar').style.width=Math.max(200,Math.min(500,e.clientX))+'px';}
 function stopSidebarResize(){sidebarResizeState.dragging=false;document.removeEventListener('mousemove',onSidebarResize);document.removeEventListener('mouseup',stopSidebarResize);}

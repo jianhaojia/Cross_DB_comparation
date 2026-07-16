@@ -823,6 +823,125 @@ def compute_diff(db1_result: dict, db2_result: dict, manual_pk: str,
     }
 
 
+def compute_diff_3way(db1_result: dict, db2_result: dict, db3_result: dict,
+                       manual_pk: str, cfg1: dict, cfg2: dict, cfg3: dict, sql: str) -> dict:
+    """
+    三路Diff算法：对三次查询结果进行逐行逐列差异比对。
+    返回包含三路配对信息和差异列索引的字典。
+    """
+    results = [db1_result, db2_result, db3_result]
+    configs = [cfg1, cfg2, cfg3]
+    all_cols = [r["columns"] for r in results]
+    all_rows = [r["rows"] for r in results]
+    common_cols = [c for c in all_cols[0] if all(c in cols for cols in all_cols[1:])]
+
+    # 确定主键
+    pk_columns = []
+    if manual_pk and manual_pk.strip():
+        pk_name = manual_pk.strip()
+        if all(pk_name in cols for cols in all_cols):
+            pk_columns = [pk_name]
+
+    if not pk_columns:
+        table_name = _extract_first_table_name(sql)
+        if table_name:
+            conn = None
+            try:
+                conn = create_connection(cfg1)
+                raw_pks = _get_primary_keys(conn, table_name, cfg1.get("type", "mysql"),
+                                            cfg1.get("database", ""))
+                pk_columns = [pk for pk in raw_pks if all(pk in cols for cols in all_cols)]
+            except Exception:
+                pass
+            finally:
+                if conn:
+                    try: conn.close()
+                    except Exception: pass
+
+    pairs = []
+    only_rows = [[], [], []]
+    matched = [set(), set(), set()]
+
+    if pk_columns:
+        # 基于主键匹配：以db1为基准，在db2和db3中查找
+        db2_pk_index = {}
+        for idx, row in enumerate(all_rows[1]):
+            key = tuple("__NULL__" if row[all_cols[1].index(pk)] is None
+                        else _to_str(row[all_cols[1].index(pk)]) for pk in pk_columns)
+            db2_pk_index.setdefault(key, []).append(idx)
+
+        db3_pk_index = {}
+        for idx, row in enumerate(all_rows[2]):
+            key = tuple("__NULL__" if row[all_cols[2].index(pk)] is None
+                        else _to_str(row[all_cols[2].index(pk)]) for pk in pk_columns)
+            db3_pk_index.setdefault(key, []).append(idx)
+
+        for idx1, row1 in enumerate(all_rows[0]):
+            key = tuple("__NULL__" if row1[all_cols[0].index(pk)] is None
+                        else _to_str(row1[all_cols[0].index(pk)]) for pk in pk_columns)
+            idx2 = db2_pk_index[key].pop(0) if key in db2_pk_index and db2_pk_index[key] else -1
+            idx3 = db3_pk_index[key].pop(0) if key in db3_pk_index and db3_pk_index[key] else -1
+            if idx2 >= 0: matched[1].add(idx2)
+            if idx3 >= 0: matched[2].add(idx3)
+
+            diff_cols = {1: [], 2: [], 3: []}
+            for col in common_cols:
+                vals = []
+                for db_idx in range(3):
+                    col_idx = all_cols[db_idx].index(col)
+                    row_ref = [row1, all_rows[1][idx2] if idx2 >= 0 else None,
+                               all_rows[2][idx3] if idx3 >= 0 else None][db_idx]
+                    vals.append(row_ref[col_idx] if row_ref else None)
+                if _cells_differ(vals[0], vals[1]): diff_cols[1].append(col); diff_cols[2].append(col)
+                if _cells_differ(vals[0], vals[2]): diff_cols[1].append(col); diff_cols[3].append(col)
+                if _cells_differ(vals[1], vals[2]): diff_cols[2].append(col); diff_cols[3].append(col)
+
+            for db_idx in (1, 2, 3):
+                diff_cols[db_idx] = list(set(diff_cols[db_idx]))
+
+            pairs.append({"idx1": idx1, "idx2": idx2, "idx3": idx3, "diff_cols": diff_cols})
+
+        for idx2 in range(len(all_rows[1])):
+            if idx2 not in matched[1]: only_rows[1].append(idx2)
+        for idx3 in range(len(all_rows[2])):
+            if idx3 not in matched[2]: only_rows[2].append(idx3)
+        for p in pairs:
+            if p["idx2"] < 0 and p["idx3"] < 0:
+                only_rows[0].append(p["idx1"])
+    else:
+        max_rows = max(len(r) for r in all_rows)
+        for i in range(max_rows):
+            idx1 = i if i < len(all_rows[0]) else -1
+            idx2 = i if i < len(all_rows[1]) else -1
+            idx3 = i if i < len(all_rows[2]) else -1
+            diff_cols = {1: [], 2: [], 3: []}
+            for col in common_cols:
+                vals = []
+                for db_idx, idx in enumerate([idx1, idx2, idx3]):
+                    if idx >= 0:
+                        c = all_cols[db_idx].index(col)
+                        vals.append(all_rows[db_idx][idx][c])
+                    else:
+                        vals.append(None)
+                if vals[0] is not None and vals[1] is not None and _cells_differ(vals[0], vals[1]):
+                    diff_cols[1].append(col); diff_cols[2].append(col)
+                if vals[0] is not None and vals[2] is not None and _cells_differ(vals[0], vals[2]):
+                    diff_cols[1].append(col); diff_cols[3].append(col)
+                if vals[1] is not None and vals[2] is not None and _cells_differ(vals[1], vals[2]):
+                    diff_cols[2].append(col); diff_cols[3].append(col)
+            for d in (1, 2, 3):
+                diff_cols[d] = list(set(diff_cols[d]))
+            pairs.append({"idx1": idx1, "idx2": idx2, "idx3": idx3, "diff_cols": diff_cols})
+
+    return {
+        "pairs": pairs,
+        "only_rows": only_rows,
+        "pk_columns": pk_columns,
+        "table_name": _extract_first_table_name(sql) or "",
+        "three_way": True,
+    }
+
+
 # ==================== 分层5：API接口设计 ====================
 
 app = FastAPI(title="SQL Diff Compare", version="1.0.0")
@@ -880,6 +999,7 @@ class SqlQueryRequest(BaseModel):
     sql: str = ""
     db1_id: str = ""
     db2_id: Optional[str] = ""
+    db3_id: Optional[str] = ""
     pk_column: Optional[str] = ""
 
 
@@ -979,6 +1099,7 @@ async def api_sql_query(req: SqlQueryRequest):
 
     db1_id = req.db1_id.strip()
     db2_id = req.db2_id.strip() if req.db2_id else ""
+    db3_id = req.db3_id.strip() if req.db3_id else ""
 
     if not db1_id:
         return {"code": 1, "message": "请至少选择一个数据源"}
@@ -996,6 +1117,12 @@ async def api_sql_query(req: SqlQueryRequest):
         db2_cfg = config_map.get(db2_id)
         if not db2_cfg:
             return {"code": 1, "message": "数据源2不存在"}
+
+    db3_cfg = None
+    if db3_id:
+        db3_cfg = config_map.get(db3_id)
+        if not db3_cfg:
+            return {"code": 1, "message": "数据源3不存在"}
 
     # 分割多条SQL语句
     sql_list = split_sql_statements(raw_sql)
@@ -1018,9 +1145,10 @@ async def api_sql_query(req: SqlQueryRequest):
             results.append(sql_result)
             continue
 
+        sql_result["db3"] = None
+
         if db2_cfg:
             try:
-                # 执行数据库2查询（连接在线程内创建）
                 r2 = execute_sql_on_config(db2_cfg, sql_item)
                 raw_rows2 = r2["rows"]
                 r2["rows"] = [_serialize_row(row) for row in raw_rows2]
@@ -1030,34 +1158,49 @@ async def api_sql_query(req: SqlQueryRequest):
                 results.append(sql_result)
                 continue
 
-            # 计算Diff（基于原始数据，保证类型归一化正确）
+        if db3_cfg:
             try:
+                r3 = execute_sql_on_config(db3_cfg, sql_item)
+                raw_rows3 = r3["rows"]
+                r3["rows"] = [_serialize_row(row) for row in raw_rows3]
+                sql_result["db3"] = r3
+            except Exception as e:
+                sql_result["error"] = f"数据库3 [{db3_cfg.get('alias', '')}] 查询失败: {str(e)}"
+                results.append(sql_result)
+                continue
+
+        # 计算Diff
+        try:
+            if db3_cfg and db2_cfg:
+                # 三路Diff
                 raw1 = dict(r1, rows=raw_rows1)
                 raw2 = dict(r2, rows=raw_rows2)
-                logger.info("=== API层: 传入compute_diff前的数据 ===")
-                logger.info("raw1[rows] id=%s len=%d", id(raw1["rows"]), len(raw1["rows"]))
-                logger.info("raw2[rows] id=%s len=%d", id(raw2["rows"]), len(raw2["rows"]))
-                for i in range(min(3, len(raw1["rows"]))):
-                    logger.info("  raw1[%d] id=%s = %s", i, id(raw1["rows"][i]), raw1["rows"][i])
-                for i in range(min(3, len(raw2["rows"]))):
-                    logger.info("  raw2[%d] id=%s = %s", i, id(raw2["rows"][i]), raw2["rows"][i])
-                logger.info("raw1 rows == raw2 rows? %s", raw1["rows"] is raw2["rows"])
+                raw3 = dict(r3, rows=raw_rows3)
+                diff_result = compute_diff_3way(
+                    raw1, raw2, raw3,
+                    req.pk_column or "", db1_cfg, db2_cfg, db3_cfg, sql_item
+                )
+                sql_result["diff"] = diff_result
+            elif db2_cfg:
+                # 双路Diff
+                raw1 = dict(r1, rows=raw_rows1)
+                raw2 = dict(r2, rows=raw_rows2)
                 diff_result = compute_diff(
                     raw1, raw2,
                     req.pk_column or "", db1_cfg, db2_cfg, sql_item
                 )
                 sql_result["diff"] = diff_result
-            except Exception as e:
-                sql_result["diff"] = {"error": str(e)}
-        else:
-            # 单库模式，无Diff
-            sql_result["diff"] = {"pairs": [], "db1_only": [], "db2_only": []}
+            else:
+                sql_result["diff"] = {"pairs": [], "db1_only": [], "db2_only": [], "three_way": False}
+        except Exception as e:
+            sql_result["diff"] = {"error": str(e)}
 
         results.append(sql_result)
 
     return {"code": 0, "data": {"results": results, "db1_alias": db1_cfg.get("alias", ""),
                                  "db2_alias": db2_cfg.get("alias", "") if db2_cfg else "",
-                                 "single_mode": db2_cfg is None}}
+                                 "db3_alias": db3_cfg.get("alias", "") if db3_cfg else "",
+                                 "single_mode": db2_cfg is None and db3_cfg is None}}
 
 
 # ---------- API: SQL历史记录 ----------
