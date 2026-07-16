@@ -55,7 +55,7 @@ DANGEROUS_SQL_RE = re.compile(
 
 # 允许的安全SQL前缀
 SAFE_SQL_RE = re.compile(
-    r'^\s*(SELECT|WITH|DESC|DESCRIBE|SHOW|EXPLAIN|PRAGMA)\s',
+    r'^\s*(SELECT|WITH|DESC|DESCRIBE|SHOW|EXPLAIN|PRAGMA|INSERT|UPDATE|DELETE|REPLACE)\s',
     re.IGNORECASE
 )
 
@@ -454,10 +454,11 @@ def explore_table_schema(cfg: dict, database: str, table_name: str) -> list:
 
 def _execute_query_in_thread(cfg: dict, sql: str, result_container: list, conn_holder: list) -> None:
     """在线程中创建连接并执行SQL查询（连接在线程内创建，避免SQLite跨线程限制）"""
+    is_write = bool(re.match(r'^\s*(INSERT|UPDATE|DELETE|REPLACE)\s', sql, re.IGNORECASE))
     conn = None
     cursor = None
     try:
-        conn = create_connection(cfg)
+        conn = create_connection(cfg, readonly=not is_write)
         conn_holder.append(conn)  # 共享给主线程用于超时强制关闭
         cursor = conn.cursor()
         cursor.execute(sql)
@@ -536,7 +537,7 @@ def execute_sql_on_config(cfg: dict, sql_statement: str) -> dict:
     # 检测是否以安全SQL开头
     if not SAFE_SQL_RE.match(stripped):
         if DANGEROUS_SQL_RE.match(stripped):
-            raise ValueError(f"高危SQL拦截：仅允许SELECT/DESC/SHOW/EXPLAIN/PRAGMA等查询语句，禁止执行 {stripped.split()[0].upper()} 操作")
+            raise ValueError(f"高危SQL拦截：仅允许SELECT/DML/DESC/SHOW/EXPLAIN/PRAGMA等语句，禁止执行 {stripped.split()[0].upper()} 操作")
         else:
             raise ValueError(f"SQL语句格式异常或不被允许: {stripped[:50]}")
 
@@ -1399,6 +1400,74 @@ async def api_tree_table_schema(req: TableSchemaRequest):
 
 # ---------- API: 数据修改 ----------
 
+def _escape_sql_value(val) -> str:
+    """将Python值转为SQL字面量，正确处理NULL、字符串引号转义、数字"""
+    if val is None:
+        return "NULL"
+    if isinstance(val, bool):
+        return "TRUE" if val else "FALSE"
+    if isinstance(val, (int, float)):
+        return str(val)
+    # 字符串：单引号转义为两个单引号
+    s = str(val)
+    s = s.replace("\\", "\\\\")
+    s = s.replace("'", "''")
+    return f"'{s}'"
+
+
+def _quote_identifier(name: str, db_type: str) -> str:
+    """根据方言给标识符加引号"""
+    if db_type == "mysql":
+        return f"`{name}`"
+    else:
+        return f'"{name}"'
+
+
+def generate_row_sql(db_type: str, table_name: str, columns: list, row_data: list,
+                      pk_columns: list) -> dict:
+    """生成 DELETE 和 INSERT 语句，sqlparse 格式化输出"""
+    import sqlparse
+
+    qt = _quote_identifier(table_name, db_type)
+
+    # 构建列名到值的映射
+    col_map = {}
+    for i, col_name in enumerate(columns):
+        val = row_data[i] if i < len(row_data) else None
+        col_map[col_name] = val
+
+    # DELETE: DELETE FROM `table` WHERE `pk1` = 'val1' AND `pk2` = 2
+    where_parts = []
+    for pk in pk_columns:
+        pk_val = col_map.get(pk)
+        qc = _quote_identifier(pk, db_type)
+        if pk_val is None:
+            where_parts.append(f"{qc} IS NULL")
+        else:
+            where_parts.append(f"{qc} = {_escape_sql_value(pk_val)}")
+    delete_sql = f"DELETE FROM {qt} WHERE {' AND '.join(where_parts)}"
+
+    # INSERT: INSERT INTO `table` (`col1`, `col2`) VALUES ('val1', 2)
+    non_null_cols = {c: v for c, v in col_map.items() if v is not None}
+    col_names = ", ".join(_quote_identifier(c, db_type) for c in non_null_cols.keys())
+    col_values = ", ".join(_escape_sql_value(v) for v in non_null_cols.values())
+    insert_sql = f"INSERT INTO {qt} ({col_names}) VALUES ({col_values})"
+
+    # sqlparse 格式化
+    delete_sql = sqlparse.format(delete_sql, reindent=True, keyword_case="upper")
+    insert_sql = sqlparse.format(insert_sql, reindent=True, keyword_case="upper")
+
+    return {"delete": delete_sql, "insert": insert_sql}
+
+
+class SqlGenerateRequest(BaseModel):
+    db_type: str = "mysql"
+    table_name: str = ""
+    columns: list = []
+    rows: list = []  # list of row data lists
+    pk_columns: list = []
+
+
 class DataUpdateRequest(BaseModel):
     cfg_id: str = ""           # 数据源ID
     table_name: str = ""       # 表名
@@ -1469,6 +1538,34 @@ def execute_update(cfg: dict, table_name: str, pk_columns: list, pk_values: list
                 conn.close()
             except Exception:
                 pass
+
+
+@app.post("/api/sql/generate")
+async def api_sql_generate(req: SqlGenerateRequest):
+    """生成 DELETE 和 INSERT SQL 语句"""
+    try:
+        if not req.table_name:
+            return {"code": 1, "message": "表名不能为空"}
+        if not req.columns:
+            return {"code": 1, "message": "列信息不能为空"}
+        if not req.pk_columns:
+            return {"code": 1, "message": "主键信息不能为空"}
+        if not req.rows:
+            return {"code": 1, "message": "行数据不能为空"}
+        delete_sqls = []
+        insert_sqls = []
+        for row_data in req.rows:
+            r = generate_row_sql(req.db_type, req.table_name, req.columns,
+                                 row_data, req.pk_columns)
+            delete_sqls.append(r["delete"])
+            insert_sqls.append(r["insert"])
+        result = {
+            "delete": ";\n".join(delete_sqls) + ";",
+            "insert": ";\n".join(insert_sqls) + ";"
+        }
+        return {"code": 0, "data": result}
+    except Exception as e:
+        return {"code": 1, "message": f"生成SQL失败: {str(e)}"}
 
 
 @app.post("/api/data/update")
