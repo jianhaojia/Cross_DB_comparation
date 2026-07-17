@@ -1423,8 +1423,20 @@ def _quote_identifier(name: str, db_type: str) -> str:
         return f'"{name}"'
 
 
+def _extract_where_clause(sql: str) -> Optional[str]:
+    """从SELECT语句中提取WHERE子句（在ORDER BY/GROUP BY/HAVING/LIMIT之前截断）"""
+    pattern = re.compile(
+        r'\bWHERE\b\s+(.+?)(?=\b(?:ORDER\s+BY|GROUP\s+BY|HAVING|LIMIT|OFFSET|UNION|FOR\s+UPDATE)\b|;?\s*$)',
+        re.IGNORECASE | re.DOTALL
+    )
+    match = pattern.search(sql)
+    if match:
+        return match.group(1).strip()
+    return None
+
+
 def generate_row_sql(db_type: str, table_name: str, columns: list, row_data: list,
-                      pk_columns: list) -> dict:
+                      pk_columns: list, where_clause: str = "") -> dict:
     """生成 DELETE 和 INSERT 语句，sqlparse 格式化输出"""
     import sqlparse
 
@@ -1436,16 +1448,21 @@ def generate_row_sql(db_type: str, table_name: str, columns: list, row_data: lis
         val = row_data[i] if i < len(row_data) else None
         col_map[col_name] = val
 
-    # DELETE: DELETE FROM `table` WHERE `pk1` = 'val1' AND `pk2` = 2
-    where_parts = []
-    for pk in pk_columns:
-        pk_val = col_map.get(pk)
-        qc = _quote_identifier(pk, db_type)
-        if pk_val is None:
-            where_parts.append(f"{qc} IS NULL")
-        else:
-            where_parts.append(f"{qc} = {_escape_sql_value(pk_val)}")
-    delete_sql = f"DELETE FROM {qt} WHERE {' AND '.join(where_parts)}"
+    # DELETE: 优先使用原始SQL的WHERE条件，其次用主键
+    if where_clause:
+        delete_sql = f"DELETE FROM {qt} WHERE {where_clause}"
+    elif pk_columns:
+        where_parts = []
+        for pk in pk_columns:
+            pk_val = col_map.get(pk)
+            qc = _quote_identifier(pk, db_type)
+            if pk_val is None:
+                where_parts.append(f"{qc} IS NULL")
+            else:
+                where_parts.append(f"{qc} = {_escape_sql_value(pk_val)}")
+        delete_sql = f"DELETE FROM {qt} WHERE {' AND '.join(where_parts)}"
+    else:
+        delete_sql = f"DELETE FROM {qt} /* WARNING: 未提供WHERE条件，将删除全部数据！ */"
 
     # INSERT: INSERT INTO `table` (`col1`, `col2`) VALUES ('val1', 2)
     non_null_cols = {c: v for c, v in col_map.items() if v is not None}
@@ -1466,6 +1483,7 @@ class SqlGenerateRequest(BaseModel):
     columns: list = []
     rows: list = []  # list of row data lists
     pk_columns: list = []
+    source_sql: Optional[str] = ""  # 原始SQL，用于提取WHERE条件
 
 
 class DataUpdateRequest(BaseModel):
@@ -1548,15 +1566,23 @@ async def api_sql_generate(req: SqlGenerateRequest):
             return {"code": 1, "message": "表名不能为空"}
         if not req.columns:
             return {"code": 1, "message": "列信息不能为空"}
-        if not req.pk_columns:
-            return {"code": 1, "message": "主键信息不能为空"}
         if not req.rows:
             return {"code": 1, "message": "行数据不能为空"}
+
+        # 提取原始SQL的WHERE条件
+        where_clause = ""
+        if req.source_sql:
+            where_clause = _extract_where_clause(req.source_sql) or ""
+
+        # 无WHERE也无主键时给出提示
+        if not where_clause and not req.pk_columns:
+            return {"code": 1, "message": "无法生成DELETE：原始SQL无WHERE条件且未指定主键，请填写主键字段"}
+
         delete_sqls = []
         insert_sqls = []
         for row_data in req.rows:
             r = generate_row_sql(req.db_type, req.table_name, req.columns,
-                                 row_data, req.pk_columns)
+                                 row_data, req.pk_columns, where_clause)
             delete_sqls.append(r["delete"])
             insert_sqls.append(r["insert"])
         result = {
